@@ -38,7 +38,7 @@ MiOpIIk 拆分为两个独立仓库，可同装或单装，互不依赖。
 
 | | **MiOpIIk IUI**（本仓库） | **MiOpIIk Agent** |
 |---|---|---|
-| 包 | [`miopiik-iui` 0.3.0](https://www.npmjs.com/package/miopiik-iui/v/0.3.0) | [`miopiik-dsh` 0.2.0](https://www.npmjs.com/package/miopiik-dsh/v/0.2.0) |
+| 包 | [`miopiik-iui` 0.3.0](https://www.npmjs.com/package/miopiik-iui/v/0.3.0) | [`miopiik-dsh` 0.3.0](https://www.npmjs.com/package/miopiik-dsh/v/0.3.0) |
 | 层次 | 纯表现层：浏览器侧的受信 Markdown 片段 | host 侧：记忆、治理、后台执行 |
 | 主要面 | 行内 token、`iui` 围栏、声明式组件、本地状态 | `ink_*` 工具面、收件箱/事实/开环/鱼骨账本、Operator 派发 |
 | 状态 | 浏览器 `localStorage` 中的单个渲染偏好 | 工作区 `.dsh/miopiik/` 下的 append-only JSONL 账本 |

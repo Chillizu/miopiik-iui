@@ -38,7 +38,7 @@ The MiOpIIk project consists of two independent repositories. Either or both pac
 
 | | **MiOpIIk IUI** (this repository) | **MiOpIIk Agent** |
 |---|---|---|
-| Package | [`miopiik-iui` 0.3.0](https://www.npmjs.com/package/miopiik-iui/v/0.3.0) | [`miopiik-dsh` 0.2.0](https://www.npmjs.com/package/miopiik-dsh/v/0.2.0) |
+| Package | [`miopiik-iui` 0.3.0](https://www.npmjs.com/package/miopiik-iui/v/0.3.0) | [`miopiik-dsh` 0.3.0](https://www.npmjs.com/package/miopiik-dsh/v/0.3.0) |
 | Layer | Presentation only: trusted Markdown fragments in the browser | Host side: memory, governance, background execution |
 | Main surface | Inline tokens, `iui` fences, declarative components, local state | `ink_*` tool surface, inbox/facts/loops/branches ledger, operator dispatch |
 | State | One browser-local render preference in `localStorage` | Append-only JSONL ledger under `<workspace>/.dsh/miopiik/` |
