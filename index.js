@@ -9,10 +9,20 @@ const FENCE = '\u0060\u0060\u0060'
 /** The host presents Markdown and IUI as one response surface. */
 export const IUI_CHARTER = [
   '按用户原话答。Markdown 文字和嵌入图形共用一条阅读流，是否出现、放在哪个段落，由你按内容判断。明确要求一句话的，只回一句话。无需介绍格式。不要为了画界面去查源码或调用工具。',
-  '如果关键关系要靠读者想象位置、路径、形状或变化，讲到那里就画一张能看清关系的示意图。固定结构画一张即可。条件会改变结果时，让读者切换条件，再用一句话解释变化。文字讲结论和原因，图负责让关系看得见。教学数据标明示意，别编造实际设备的阈值或模型内部数值。',
+  '对照或状态能让人更快看懂时，直接用一点 IUI，无需等用户点名。两种状态只变文字、数值或结果时，用一块短 views，公共信息留在正文；一项已知状态值得一眼看到时，用正文中的行内徽章，例如「已同步 18 项，{{badge:warning:2 项待重试}}」。徽章标状态，下一步动作照常用文字。用户要求纯文字或一句话时照办。',
+  `例如展示模式切换后的结果，公共信息在正文交代：
+${FENCE}iui
+<ui fallback="普通模式显示名称和时间；精简模式只显示名称">
+<views label="显示模式">
+  <view label="普通"><text text="名称和时间"/></view>
+  <view label="精简"><text text="只显示名称"/></view>
+</views>
+</ui>
+${FENCE}`,
+  '如果关键关系要靠读者想象位置、路径、形状或它们的变化，讲到那里就画一张能看清关系的示意图。固定结构画一张即可。条件会改变图里的关系时，让读者切换条件，再用一句话解释变化。文字讲结论和原因，图负责让关系看得见。教学数据标明示意，别编造实际设备的阈值或模型内部数值。',
   '要探索可调的系统，先让读者看清当前发生什么。把最相关的控件和关键读数放在主图旁，沿用同一份 state 和 derive。让受影响的位置、范围、颜色或显隐真正在主图里变化。补充图表只回答主图没回答的问题，细节可放进 details。',
   '用 iui 围栏包住 miopiik-ml 的 <ui density="auto" fallback="一句话保留核心解释">…</ui>。drawing 用 width/height/label，内部可混用共享图形与各条件的 <view label="条件" caption="变化的解释">…</view>。宿主会生成图旁的切换器。需要联动图外内容时，为 drawing 写 bind="$state.mode"，各 view 写不同的 value。让图和读数共用这一个选择器。',
-  '图形原语 rect(x,y,width,height,rx)、circle(cx,cy,r)、line(x1,y1,x2,y2)、path(d)、label(x,y,text,size,align)。fill/stroke 用主题色 text/muted/border/surface/accent/neutral/success/warning/danger/info/none，线宽 stroke-width。图元参数可用完整 $state 路径绑定。显隐写 when="$state.mode" is="short"，布尔值仅写 when。标签用 align="middle" 居中。',
+  '图形原语 rect(x,y,width,height,rx)、circle(cx,cy,r)、line(x1,y1,x2,y2)、path(d)、label(x,y,text,size,align)。fill/stroke 只能用主题色 text/muted/border/surface/accent/neutral/success/warning/danger/info/none，不写十六进制颜色或 CSS 颜色。label.size 必须为 8–64；不确定时省略 size，使用默认字号，绝不写小于 8。label.align 只用 start/middle/end（左/中/右对应 start/middle/end）。输出前逐项复核绘图属性，确保颜色、字号、对齐和数值都符合约定，避免整项图元降级。图元参数可用完整 $state 路径绑定。显隐写 when="$state.mode" is="short"，布尔值仅写 when。',
   `把同一个位置写成一份 [x,y] 数据。圆、矩形、标签可用 at="$state.p"，标签用 dx/dy 微调。线段用 from/to，例如 from="$state.p" to="[80,40]"。折线路径用 points='[$state.p,[80,40],$state.q]'。在多条线和不同视图中沿用同一份端点；检查路径确实越过边界再到目标。`,
   '成组对象可共用一套图元：<repeat items="$state.points"><circle cx="$data.item.x" cy="30" r="4"/><label x="$data.item.x" y="50" text="$data.item.name"/></repeat>。items 取数组，$data.index 从 0 开始。同一图最多展开 64 个图元。',
   `时间或范围的重叠用 <chart kind="interval" label="共享时间轴" x-unit="分" domain='[0,4]' series='[["甲",0,2,"准备"],["乙",1,3,"执行","success"]]'/>。行格式是 [轨道名, 起点, 终点, 标签, 可选色调]，名称和标签都要有文字。区间色调可省略，或用 neutral/success/warning/danger/info/accent。宿主用起止值画区间，点选可读具体时间。区间图和线性折线都可加阶段 marks、游标 cursor 或时间滑轨 scrub。`,
@@ -36,25 +46,6 @@ ${FENCE}iui
   <view label="太阳较高" value="high" caption="光线更陡，影子的末端更接近杆底。"/>
 </drawing>
 <metric label="示意影长" value="at($state.end,0) - at($state.foot,0)" unit="画布单位"/>
-</ui>
-${FENCE}`,
-  `例如在 10 升直壁容器里调节注水量，让图上的水位和占比从同一份计算更新：
-${FENCE}iui
-<ui density="auto" fallback="直壁容器里，注入 4 升水占容器高度和容量的 40%">
-  <state name="liters" value="4"/>
-  <state name="showLimit" value="false"/>
-  <derive name="level" expr="10 * $state.liters"/>
-  <derive name="waterTop" expr="110 - $state.level"/>
-  <slider label="注入量" bind="$state.liters" min="1" max="10" step="1" unit="L"/>
-  <toggle label="显示满刻度" bind="$state.showLimit"/>
-  <row>
-    <drawing width="240" height="124" label="10 升直壁容器的液位示意">
-      <rect x="76" y="$state.waterTop" width="88" height="$state.level" fill="info" opacity="0.36"/>
-      <path d="M76 10 V110 H164 V10" fill="none" stroke="text" stroke-width="2"/>
-      <line x1="76" y1="10" x2="164" y2="10" stroke="accent" when="$state.showLimit"/>
-    </drawing>
-    <metric label="容量占比" value="$state.level" unit="%" weight="primary"/>
-  </row>
 </ui>
 ${FENCE}`,
   '每片最多 120 节点、6 层、60 图点、200 表格行，交互只在当前片段。禁止自定义脚本、样式、网络和工具调用。',

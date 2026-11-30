@@ -4,8 +4,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-> **Version 0.3.0 — stable.**
-> Install the independent plugin from [npm](https://www.npmjs.com/package/miopiik-iui/v/0.3.0) or [GitHub Releases](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.0). In-chat rendering requires an **unofficial, version-coupled patch** of `@deepseek-ai/dsh-client-ui-chat`. See [Release status](#release-status).
+> **Version 0.3.1 — stable.**
+> Install the independent plugin from [npm](https://www.npmjs.com/package/miopiik-iui/v/0.3.1) or [GitHub Releases](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.1). In-chat rendering requires an **unofficial, version-coupled patch** of `@deepseek-ai/dsh-client-ui-chat`. See [Release status](#release-status).
 
 MiOpIIk IUI is a presentation-only plugin for DeepSeek Harness (DSH) Web. Models write standard Markdown containing trusted inline tokens and fenced `iui` blocks; the browser renders those fragments as declarative interface components. The plugin operates independently of the MiOpIIk Mind/Ink/Operator agent, stores no ledger, and registers no model tools.
 
@@ -20,6 +20,8 @@ Messages, reasoning folds, images, history, streaming, copy, and accessibility r
 Models can only emit whitelisted declarative tags and data; arbitrary HTML, JavaScript, CSS, network requests, tool calls, and model round-trips are blocked by the parser and validator.
 
 ## Release status
+
+**0.3.1** encourages compact IUI when comparing states or highlighting a status helps the reader. Explicit requests for plain text take precedence.
 
 **0.3.0** adds a shared time state for interval charts, line charts, drawings, and readouts. Drawings can reuse computed points and keep labels legible across view changes. Sliders use an inset round thumb, switches have a slimmer track, and the preset controls share the host theme. See the [release notes](docs/RELEASE-NOTES.md), [natural-language evaluation](docs/EXPRESSION-ACCEPTANCE.md), and [programmable examples](docs/PROGRAMMABLE-IUI.md).
 
@@ -38,7 +40,7 @@ The MiOpIIk project consists of two independent repositories. Either or both pac
 
 | | **MiOpIIk IUI** (this repository) | **MiOpIIk Agent** |
 |---|---|---|
-| Package | [`miopiik-iui` 0.3.0](https://www.npmjs.com/package/miopiik-iui/v/0.3.0) | [`miopiik-dsh` 0.3.0](https://www.npmjs.com/package/miopiik-dsh/v/0.3.0) |
+| Package | [`miopiik-iui` 0.3.1](https://www.npmjs.com/package/miopiik-iui/v/0.3.1) | [`miopiik-dsh` 0.3.0](https://www.npmjs.com/package/miopiik-dsh/v/0.3.0) |
 | Layer | Presentation only: trusted Markdown fragments in the browser | Host side: memory, governance, background execution |
 | Main surface | Inline tokens, `iui` fences, declarative components, local state | `ink_*` tool surface, inbox/facts/loops/branches ledger, operator dispatch |
 | State | One browser-local render preference in `localStorage` | Append-only JSONL ledger under `<workspace>/.dsh/miopiik/` |
@@ -276,23 +278,23 @@ Install into the DSH Web profile you want to use. In-chat rendering requires the
 
 - A DSH Web installation (`0.2.2-rc.1` baseline) with a modifiable profile.
 - Node.js `>= 23.6` and `dsh` on `PATH`.
-- A checkout of [the `v0.3.0` release](https://github.com/Chillizu/miopiik-iui/tree/v0.3.0) to generate the host patch.
+- A checkout of [the `v0.3.1` release](https://github.com/Chillizu/miopiik-iui/tree/v0.3.1) to generate the host patch.
 
 ### Install
 
 1. Install the package into the target profile.
 
    ```sh
-   dsh plugin --profile <profile> add miopiik-iui@0.3.0
+   dsh plugin --profile <profile> add miopiik-iui@0.3.1
    ```
 
    To install through DSH Web, enable **Custom plugin indexes** in **Plugins → Experimental plugins**. Open **Discover → Add index source**, paste the [MiOpIIk index URL](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json), and install **MiOpIIk IUI**. Then continue with the host patch steps below.
 
-   To use a release tarball, download `miopiik-iui-0.3.0.tgz` and `SHA256SUMS.txt` from the [GitHub Release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.0). From the download directory, verify and install the tarball.
+   To use a release tarball, download `miopiik-iui-0.3.1.tgz` and `SHA256SUMS.txt` from the [GitHub Release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.1). From the download directory, verify and install the tarball.
 
    ```sh
    sha256sum -c SHA256SUMS.txt
-   dsh plugin --profile <profile> add ./miopiik-iui-0.3.0.tgz
+   dsh plugin --profile <profile> add ./miopiik-iui-0.3.1.tgz
    ```
 
    To install your own development checkout, use its absolute path:
