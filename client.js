@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const IUI_PLUGIN_VERSION = "0.3.2"
+    const IUI_PLUGIN_VERSION = "0.3.3"
     const C = {
       text: 'var(--dsw-alias-label-primary, #ddd)',
       muted: 'var(--dsw-alias-label-secondary, #999)',
@@ -2654,7 +2654,7 @@ window.__ModuleLoader__.load({
        *
        * 设计约束：
        *   - 只做切分，不做 HTML/JS 解析；未知或格式不正确的 token 原样留在文本里；
-       *   - 切分点只在标记边界，跨标记的 Markdown 结构（如跨越 token 的加粗）会各自渲染——已记录为限制；
+       *   - 正文走块级切分，再在原生 Markdown 的文本节点内嫁接行内标记；
        *   - 返回顺序即渲染顺序，保证"同一行文字混排"。
        */
 
@@ -2665,6 +2665,7 @@ window.__ModuleLoader__.load({
       const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)(\r?\n|$)/gmu
       const TRUSTED_FENCE = /^(iui|ink-view|html)[ \t]*$/u
       const BARE_UI = /(?:^|\n)[ \t]*(<ui\b[\s\S]*?<\/ui>)/gu
+      const INLINE_GRAFT_SKIP = new Set(['CODE', 'PRE', 'SCRIPT', 'STYLE', 'TEXTAREA'])
 
       function scanFences(source) {
         const fences = []
@@ -2742,7 +2743,9 @@ window.__ModuleLoader__.load({
 
       function splitMarkdown(text, splitInline, includeOpenIui = false) {
         const source = String(text ?? '')
-        if (!splitInline && !source.includes('```') && !source.includes('<ui')) return [{ kind: 'text', text: source }]
+        if (!source.includes('```') && !source.includes('<ui') && (!splitInline || !source.includes('{{'))) {
+          return [{ kind: 'text', text: source }]
+        }
         const parts = []
         const pushText = (value) => {
           if (value === '') return
@@ -2803,15 +2806,13 @@ window.__ModuleLoader__.load({
         if (root === null || root === undefined || typeof root.querySelectorAll !== 'function' || typeof build !== 'function') return 0
         if (typeof document === 'undefined' || document === null || typeof document.createDocumentFragment !== 'function') return 0
         let count = 0
-        const SKIP = new Set(['CODE', 'PRE', 'SCRIPT', 'STYLE', 'TEXTAREA'])
         const graftText = (textNode) => {
           const text = String(textNode.nodeValue ?? '')
           INLINE_TOKEN.lastIndex = 0
-          if (INLINE_TOKEN.exec(text) === null) return
-          INLINE_TOKEN.lastIndex = 0
+          let match = INLINE_TOKEN.exec(text)
+          if (match === null) return
           const frag = document.createDocumentFragment()
           let cursor = 0
-          let match = INLINE_TOKEN.exec(text)
           while (match !== null) {
             if (match.index > cursor) frag.appendChild(document.createTextNode(text.slice(cursor, match.index)))
             const node = build(match[1], match[2])
@@ -2829,13 +2830,13 @@ window.__ModuleLoader__.load({
         const walk = (element) => {
           for (const child of Array.from(element.childNodes)) {
             if (child.nodeType === 3) graftText(child)
-            else if (child.nodeType === 1 && !SKIP.has(String(child.tagName ?? '').toUpperCase()) && child.getAttribute?.('data-miopiik-graft') === null) walk(child)
+            else if (child.nodeType === 1 && !INLINE_GRAFT_SKIP.has(String(child.tagName ?? '').toUpperCase()) && child.getAttribute?.('data-miopiik-graft') === null) walk(child)
           }
         }
         walk(root)
         return count
       }
-      return { INLINE_TOKEN, BLOCK_FENCE, splitTrustedMarkdown, hasTrustedMarkup, splitTrustedBlocks, splitStreamingFence, graftTrustedInline }
+      return { INLINE_TOKEN, BLOCK_FENCE, readInline, splitTrustedMarkdown, hasTrustedMarkup, splitTrustedBlocks, splitStreamingFence, graftTrustedInline }
     })()
     const DIAGRAM_GEO = (() => {
       /**
@@ -4988,15 +4989,6 @@ window.__ModuleLoader__.load({
           )
         }
         if (item.type === 'paragraph') {
-          const TONE = {
-            neutral: { bg: 'rgba(127,127,127,0.14)', fg: C.text },
-            success: { bg: 'rgba(46,160,67,0.16)', fg: '#2ea043' },
-            warning: { bg: 'rgba(210,153,34,0.18)', fg: '#b08800' },
-            danger: { bg: 'rgba(218,54,51,0.16)', fg: '#d1242f' },
-            info: { bg: 'rgba(65,118,230,0.16)', fg: C.brand },
-            accent: { bg: 'rgba(65,118,230,0.16)', fg: C.brand },
-          }
-          const ICON_GLYPH = { check: '✓', alert: '!', dot: '•', 'arrow-right': '→', spark: '✳', chart: '▤', layers: '▦', shield: '⛨', clock: '◷', inbox: '▣', info: 'ℹ' }
           const inline = (child, index) => applyWeight(inlineRaw(child, index), weightOf(child?.props ?? {}))
           const inlineRaw = (child, index) => {
             const key2 = `${key}-${index}`
@@ -5009,11 +5001,10 @@ window.__ModuleLoader__.load({
             if (child.type === 'badge') {
               const text = resolveText(child.props.text)
               if (text === undefined) return fallbackNode(child.fallback, key2, 'span')
-              const tone = TONE[child.props.tone] ?? TONE.neutral
-              return h('span', { key: key2, 'data-iui-badge': String(child.props.tone ?? 'neutral'), style: { display: 'inline-block', padding: '0 6px', margin: '0 2px', borderRadius: 999, fontSize: 11, lineHeight: '18px', background: tone.bg, color: tone.fg } }, textOf(text))
+              return h('span', { key: key2, 'data-iui-badge': String(child.props.tone ?? 'neutral'), style: { ...inlineBadgeStyle(child.props.tone), margin: '0 2px', lineHeight: '18px' } }, textOf(text))
             }
             if (child.type === 'emphasis') return h(child.props.strong === false ? 'em' : 'strong', { key: key2 }, textOf(resolveText(child.props.text)))
-            if (child.type === 'code') return h('code', { key: key2, style: { fontFamily: 'ui-monospace, monospace', fontSize: 12, background: 'rgba(127,127,127,0.14)', borderRadius: 4, padding: '0 4px' } }, textOf(resolve(child.props.text)))
+            if (child.type === 'code') return h('code', { key: key2, style: INLINE_CODE_STYLE }, textOf(resolve(child.props.text)))
             // href 不参与绑定解析：链接目标保持静态白名单，避免状态数据变成任意跳转目标。
             if (child.type === 'link') return h('a', { key: key2, href: String(child.props.href ?? ''), target: '_blank', rel: 'noreferrer noopener', style: { color: C.brand, textDecoration: 'underline' } }, textOf(resolveText(child.props.text)))
             if (child.type === 'icon') return h('span', { key: key2, 'data-iui-icon': String(child.props.name ?? ''), role: 'img', 'aria-label': textOf(resolveText(child.props.label ?? child.props.name)), style: { margin: '0 2px' } }, ICON_GLYPH[child.props.name] ?? '•')
@@ -5028,8 +5019,7 @@ window.__ModuleLoader__.load({
         if (item.type === 'badge') {
           const text = resolveText(props.text)
           if (text === undefined) return renderIuiNotice(item.fallback, { key, 'data-iui-binding-unavailable': '1' })
-          const tone = TONE_COLORS[props.tone] ?? TONE_COLORS.neutral
-          return h('span', { key, 'data-iui-badge': String(props.tone ?? 'neutral'), style: { display: 'inline-block', padding: '0 6px', borderRadius: 999, fontSize: 11, background: tone[0], color: tone[1] } }, textOf(text))
+          return h('span', { key, 'data-iui-badge': String(props.tone ?? 'neutral'), style: inlineBadgeStyle(props.tone) }, textOf(text))
         }
         if (item.type === 'diagram') return h(IuiDiagram, { key, item, resolve, resolveText, visible })
         if (item.type === 'drawing') return h(IuiDrawing, { key, item, resolve, resolveDataset, scope, visible, updateState, streaming, adaptive })
@@ -5073,13 +5063,12 @@ window.__ModuleLoader__.load({
           )
         }
         if (item.type === 'empty') {
-          const glyph = { check: '✓', alert: '!', dot: '•', 'arrow-right': '→', spark: '✳', chart: '▤', layers: '▦', shield: '⛨', clock: '◷', inbox: '▣', info: 'ℹ' }
           const title = resolveText(props.title)
           const description = resolveText(props.description ?? props.text)
           return h(
             'div',
             { key, 'data-iui-empty': '1', style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, textAlign: 'center', padding: '14px 0', color: C.muted } },
-            props.icon ? h('div', { style: { fontSize: 18, lineHeight: '22px' } }, glyph[props.icon] ?? '•') : null,
+            props.icon ? h('div', { style: { fontSize: 18, lineHeight: '22px' } }, ICON_GLYPH[props.icon] ?? '•') : null,
             title ? h('div', { style: { fontSize: 12, fontWeight: 600, color: C.text } }, textOf(title)) : null,
             textOf(description) === '' ? null : h('div', { style: { fontSize: 11, lineHeight: '17px', maxWidth: 320 } }, textOf(description)),
           )
@@ -5498,6 +5487,13 @@ window.__ModuleLoader__.load({
       warning: ['rgba(210,153,34,0.18)', '#b08800'],
       danger: ['rgba(218,54,51,0.16)', '#d1242f'],
     }
+    const ICON_GLYPH = { check: '✓', alert: '!', dot: '•', 'arrow-right': '→', spark: '✳', chart: '▤', layers: '▦', shield: '⛨', clock: '◷', inbox: '▣', info: 'ℹ' }
+    const INLINE_CODE_STYLE = { fontFamily: 'ui-monospace, monospace', fontSize: '12px', background: 'rgba(127,127,127,0.14)', borderRadius: '4px', padding: '0 4px' }
+
+    function inlineBadgeStyle(tone) {
+      const colors = TONE_COLORS[tone] ?? TONE_COLORS.neutral
+      return { display: 'inline-block', padding: '0 6px', borderRadius: '999px', fontSize: '11px', background: colors[0], color: colors[1] }
+    }
 
     const HTML_FRAME_MIN = 120
     const HTML_FRAME_MAX = 1600
@@ -5600,47 +5596,29 @@ window.__ModuleLoader__.load({
         span.setAttribute('role', 'img')
         span.setAttribute('aria-label', name)
         span.style.margin = '0 2px'
-        span.textContent = { check: '✓', alert: '!', dot: '•', 'arrow-right': '→', spark: '✳', chart: '▤', layers: '▦', shield: '⛨', clock: '◷', inbox: '▣', info: 'ℹ' }[name] ?? '•'
+        span.textContent = ICON_GLYPH[name] ?? '•'
         return span
       }
       if (kind === 'code') {
         const code = document.createElement('code')
-        code.style.fontFamily = 'ui-monospace, monospace'
-        code.style.fontSize = '12px'
-        code.style.background = 'rgba(127,127,127,0.14)'
-        code.style.borderRadius = '4px'
-        code.style.padding = '0 4px'
+        Object.assign(code.style, INLINE_CODE_STYLE)
         code.textContent = String(payload ?? '')
         return code
       }
-      // badge: tone:文本；tone 省略时按 neutral（与 readInline 同语义）
-      const raw = String(payload ?? '').trim()
-      const match = /^(neutral|success|warning|danger):([\s\S]+)$/u.exec(raw)
-      const tone = match === null ? 'neutral' : match[1]
-      const label = match === null ? raw : match[2].trim()
-      const colors = TONE_COLORS[tone] ?? TONE_COLORS.neutral
+      const { tone, text } = MARKDOWN_SEGMENTS.readInline(kind, String(payload ?? '')).props
       const badge = document.createElement('span')
       badge.setAttribute('data-iui-badge', tone)
-      badge.style.display = 'inline-block'
-      badge.style.padding = '0 6px'
-      badge.style.borderRadius = '999px'
-      badge.style.fontSize = '11px'
-      badge.style.lineHeight = '18px'
-      badge.style.background = colors[0]
-      badge.style.color = colors[1]
-      badge.textContent = label
+      Object.assign(badge.style, inlineBadgeStyle(tone), { lineHeight: '18px' })
+      badge.textContent = text
       return badge
     }
 
     function renderInlinePrimitive(node) {
       const props = node?.props ?? {}
       if (node?.type === 'text') return h('span', null, String(props.text ?? ''))
-      if (node?.type === 'badge') {
-        const tone = TONE_COLORS[props.tone] ?? TONE_COLORS.neutral
-        return h('span', { 'data-iui-badge': String(props.tone ?? 'neutral'), style: { display: 'inline-block', padding: '0 6px', borderRadius: 999, fontSize: 11, lineHeight: '18px', background: tone[0], color: tone[1] } }, String(props.text ?? ''))
-      }
-      if (node?.type === 'icon') return h('span', { 'data-iui-icon': String(props.name ?? ''), role: 'img', 'aria-label': String(props.label ?? props.name ?? '') }, { check: '✓', alert: '!', dot: '•', 'arrow-right': '→', spark: '✳', chart: '▤', layers: '▦', shield: '⛨', clock: '◷', inbox: '▣', info: 'ℹ' }[props.name] ?? '•')
-      if (node?.type === 'code') return h('code', { style: { fontFamily: 'ui-monospace, monospace', fontSize: 12, background: 'rgba(127,127,127,0.14)', borderRadius: 4, padding: '0 4px' } }, String(props.text ?? ''))
+      if (node?.type === 'badge') return h('span', { 'data-iui-badge': String(props.tone ?? 'neutral'), style: { ...inlineBadgeStyle(props.tone), lineHeight: '18px' } }, String(props.text ?? ''))
+      if (node?.type === 'icon') return h('span', { 'data-iui-icon': String(props.name ?? ''), role: 'img', 'aria-label': String(props.label ?? props.name ?? '') }, ICON_GLYPH[props.name] ?? '•')
+      if (node?.type === 'code') return h('code', { style: INLINE_CODE_STYLE }, String(props.text ?? ''))
       if (node?.type === 'link') return h('a', { href: String(props.href ?? ''), target: '_blank', rel: 'noreferrer noopener', style: { color: C.brand, textDecoration: 'underline' } }, String(props.text ?? ''))
       if (node?.type === 'emphasis') return h(props.strong === false ? 'em' : 'strong', null, String(props.text ?? ''))
       return h('span', null, '')

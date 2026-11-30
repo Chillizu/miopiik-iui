@@ -9,7 +9,7 @@
  *
  * 设计约束：
  *   - 只做切分，不做 HTML/JS 解析；未知或格式不正确的 token 原样留在文本里；
- *   - 切分点只在标记边界，跨标记的 Markdown 结构（如跨越 token 的加粗）会各自渲染——已记录为限制；
+ *   - 正文走块级切分，再在原生 Markdown 的文本节点内嫁接行内标记；
  *   - 返回顺序即渲染顺序，保证"同一行文字混排"。
  */
 
@@ -20,6 +20,7 @@ export const BLOCK_FENCE = /^[ \t]{0,3}```(iui|ink-view|html)[ \t]*\r?\n([\s\S]*
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)(\r?\n|$)/gmu
 const TRUSTED_FENCE = /^(iui|ink-view|html)[ \t]*$/u
 const BARE_UI = /(?:^|\n)[ \t]*(<ui\b[\s\S]*?<\/ui>)/gu
+const INLINE_GRAFT_SKIP = new Set(['CODE', 'PRE', 'SCRIPT', 'STYLE', 'TEXTAREA'])
 
 function scanFences(source) {
   const fences = []
@@ -49,7 +50,7 @@ function scanFences(source) {
   return fences
 }
 
-function readInline(kind, payload) {
+export function readInline(kind, payload) {
   if (kind === 'icon') {
     const name = payload.trim()
     return { type: 'icon', props: { name, label: name } }
@@ -97,7 +98,9 @@ export function splitTrustedBlocks(text, { includeOpenIui = false } = {}) {
 
 function splitMarkdown(text, splitInline, includeOpenIui = false) {
   const source = String(text ?? '')
-  if (!splitInline && !source.includes('```') && !source.includes('<ui')) return [{ kind: 'text', text: source }]
+  if (!source.includes('```') && !source.includes('<ui') && (!splitInline || !source.includes('{{'))) {
+    return [{ kind: 'text', text: source }]
+  }
   const parts = []
   const pushText = (value) => {
     if (value === '') return
@@ -158,15 +161,13 @@ export function graftTrustedInline(root, build) {
   if (root === null || root === undefined || typeof root.querySelectorAll !== 'function' || typeof build !== 'function') return 0
   if (typeof document === 'undefined' || document === null || typeof document.createDocumentFragment !== 'function') return 0
   let count = 0
-  const SKIP = new Set(['CODE', 'PRE', 'SCRIPT', 'STYLE', 'TEXTAREA'])
   const graftText = (textNode) => {
     const text = String(textNode.nodeValue ?? '')
     INLINE_TOKEN.lastIndex = 0
-    if (INLINE_TOKEN.exec(text) === null) return
-    INLINE_TOKEN.lastIndex = 0
+    let match = INLINE_TOKEN.exec(text)
+    if (match === null) return
     const frag = document.createDocumentFragment()
     let cursor = 0
-    let match = INLINE_TOKEN.exec(text)
     while (match !== null) {
       if (match.index > cursor) frag.appendChild(document.createTextNode(text.slice(cursor, match.index)))
       const node = build(match[1], match[2])
@@ -184,7 +185,7 @@ export function graftTrustedInline(root, build) {
   const walk = (element) => {
     for (const child of Array.from(element.childNodes)) {
       if (child.nodeType === 3) graftText(child)
-      else if (child.nodeType === 1 && !SKIP.has(String(child.tagName ?? '').toUpperCase()) && child.getAttribute?.('data-miopiik-graft') === null) walk(child)
+      else if (child.nodeType === 1 && !INLINE_GRAFT_SKIP.has(String(child.tagName ?? '').toUpperCase()) && child.getAttribute?.('data-miopiik-graft') === null) walk(child)
     }
   }
   walk(root)
