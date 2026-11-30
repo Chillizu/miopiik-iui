@@ -1,10 +1,12 @@
-# MiOpIIk IUI
+# MiOpIIk IUI for DeepSeek Harness
 
 <img src="icon.svg" width="96" alt="MiOpIIk IUI icon">
 
 **Version 0.3.3** (stable) · English · [简体中文](README.zh-CN.md)
 
-MiOpIIk IUI adds inline badges, tables, charts, and interactive diagrams to DeepSeek Harness (DSH) Web chat. It renders declarative Markdown fragments in the browser. Controls update state within the current reply. [MiOpIIk Agent](https://github.com/Chillizu/miopiik) is a separate plugin.
+MiOpIIk IUI (`miopiik-iui`) adds interactive charts, tables, diagrams, and status badges to DeepSeek Harness (DSH) Web chat. For example, compare plans side by side in a table or change an assumption and see the chart update inside the same Markdown reply.
+
+For background tasks and conversation memory, see [MiOpIIk Agent](https://github.com/Chillizu/miopiik).
 
 ## Install
 

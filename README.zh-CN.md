@@ -1,10 +1,12 @@
-# MiOpIIk IUI
+# MiOpIIk IUI · DSH 聊天里的交互图表
 
 <img src="icon.svg" width="96" alt="MiOpIIk IUI 图标">
 
 **Version 0.3.3**（正式版） · 简体中文 · [English](README.md)
 
-MiOpIIk IUI 为 DeepSeek Harness（DSH）Web 聊天提供行内徽章、表格、图表和交互图解。浏览器渲染 Markdown 中的声明式片段，控件只更新当前回复内的状态。[MiOpIIk Agent](https://github.com/Chillizu/miopiik) 是可独立安装的插件。
+MiOpIIk IUI（`miopiik-iui`）为 DeepSeek Harness（DSH）Web 聊天提供交互图表、表格、图解和状态徽章。你可以在同一条 Markdown 回复里并排核对几个方案，也可以切换条件，直接看到图表随之变化。
+
+如果需要后台任务和对话记忆，参阅 [MiOpIIk Agent](https://github.com/Chillizu/miopiik)。
 
 ## 安装
 

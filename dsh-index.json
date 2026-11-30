@@ -9,8 +9,8 @@
       "name": "miopiik-iui",
       "title": "MiOpIIk IUI",
       "description": {
-        "en": "Interactive diagrams, charts, and controls in DSH Web chat. In-chat rendering requires a local host patch.",
-        "zh": "在 DSH Web 聊天中渲染交互图、图表和控件。正文内联渲染需要本地宿主补丁。"
+        "en": "Compare options in tables and explore interactive charts and diagrams inside DeepSeek Harness (DSH) Web chat. In-chat rendering requires a local host patch.",
+        "zh": "在 DeepSeek Harness（DSH）Web 聊天里用表格对照方案、切换条件和查看交互图表。聊天正文渲染需要本地宿主补丁。"
       },
       "icon": "icon.svg",
       "author": "Chillizu",
@@ -19,6 +19,13 @@
         "url": "https://github.com/Chillizu/miopiik-iui"
       },
       "versions": [
+        {
+          "version": "0.3.3",
+          "publishTimestamp": 1796035423,
+          "source": {
+            "type": "npm"
+          }
+        },
         {
           "version": "0.3.1",
           "publishTimestamp": 1796005890,
@@ -46,8 +53,8 @@
       "name": "miopiik-dsh",
       "title": "MiOpIIk Agent",
       "description": {
-        "en": "Fishbone, Seen, and Stream session views, with approval gates and background execution for DSH Web.",
-        "zh": "为 DSH Web 提供鱼骨、所见和流水视图，以及操作确认与后台执行。"
+        "en": "Keep chatting in DeepSeek Harness (DSH) Web while background tasks run. Retain conversation context and review results, approvals, and activity in the session.",
+        "zh": "让 DeepSeek Harness（DSH）Web 的对话与后台任务并行。保留对话上下文，在同一会话里查看结果、操作确认和执行记录。"
       },
       "icon": "https://raw.githubusercontent.com/Chillizu/miopiik/a5044465151617b3465a8b412504856b8dcc2307/icon.svg",
       "author": "Chillizu",
@@ -56,6 +63,13 @@
         "url": "https://github.com/Chillizu/miopiik"
       },
       "versions": [
+        {
+          "version": "0.3.1",
+          "publishTimestamp": 1796035219,
+          "source": {
+            "type": "npm"
+          }
+        },
         {
           "version": "0.3.0",
           "publishTimestamp": 1795964808,
