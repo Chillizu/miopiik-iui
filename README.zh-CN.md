@@ -4,8 +4,8 @@
 
 [English](README.md) | **简体中文**
 
-> **Version 0.3.1 — 正式版。**
-> 可通过 [npm](https://www.npmjs.com/package/miopiik-iui/v/0.3.1) 或 [GitHub Releases](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.1) 单独安装。聊天内联渲染依赖对 `@deepseek-ai/dsh-client-ui-chat` 的**非官方、版本耦合补丁**。详见[发布状态](#发布状态)。
+> **Version 0.3.2 — GitHub 发布。**
+> 可从 [GitHub Releases 安装 0.3.2](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.2)，也可从 [npm 安装 0.3.1](https://www.npmjs.com/package/miopiik-iui/v/0.3.1)。聊天内联渲染依赖对 `@deepseek-ai/dsh-client-ui-chat` 的**非官方、版本耦合补丁**。详见[发布状态](#发布状态)。
 
 MiOpIIk IUI 是 DeepSeek Harness（DSH）Web 的纯表现层插件。模型输出包含受信行内 token 与受控 `iui` 围栏的普通 Markdown，浏览器将其渲染为声明式界面组件。本插件不依赖 MiOpIIk 的 Mind/Ink/Operator Agent，不维护账本，也不注册模型工具。
 
@@ -21,7 +21,7 @@ MiOpIIk IUI 是 DeepSeek Harness（DSH）Web 的纯表现层插件。模型输�
 
 ## 发布状态
 
-**0.3.1** 鼓励在状态对照和结果提示中主动使用轻量 IUI。用户对纯文字或一句话的要求优先。
+**0.3.2** 通过短示例引导模型按阅读需求选形式。一起核对的选项用小表格，适合亲手试的条件用短切换，确认过的状态可在行内标记。斟酌措辞或明确要求纯文字时用文字。
 
 **0.3.0** 让区间图、折线、示意图和读数可以沿同一个时间状态联动。绘图可复用计算点，切换时会处理重叠标注。滑块采用内嵌圆形手柄，开关更紧凑，预设控件统一沿用宿主主题。见[发布说明](docs/RELEASE-NOTES.md)、[自然问法验收](docs/EXPRESSION-ACCEPTANCE.md)和[程序与绘图示例](docs/PROGRAMMABLE-IUI.md)。
 
@@ -278,7 +278,7 @@ payload 长度上限为 120 字符，不含花括号或换行。其他代码围�
 
 - 可修改 profile 的 DSH Web 安装（基线 `0.2.2-rc.1`）。
 - Node.js `>= 23.6`，且 `PATH` 中包含 `dsh` CLI。
-- 本仓库 [`v0.3.1` 版本](https://github.com/Chillizu/miopiik-iui/tree/v0.3.1)的本地 checkout，用于生成宿主补丁。
+- 本仓库 [`v0.3.2` 版本](https://github.com/Chillizu/miopiik-iui/tree/v0.3.2)的本地 checkout，用于生成宿主补丁。
 
 ### 安装
 
@@ -290,11 +290,11 @@ payload 长度上限为 120 字符，不含花括号或换行。其他代码围�
 
    也可在 DSH Web 的「插件 → 实验性插件」启用「自定义插件索引」，打开「发现 → 添加索引源」，粘贴 [MiOpIIk 索引地址](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json)，安装 **MiOpIIk IUI**。随后继续配置下方的宿主补丁。
 
-   若使用发布包，从 [GitHub Release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.1) 下载 `miopiik-iui-0.3.1.tgz` 和 `SHA256SUMS.txt`，在下载目录校验并安装。
+   安装 0.3.2 时，从 [GitHub Release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.2) 下载 `miopiik-iui-0.3.2.tgz` 和 `SHA256SUMS.txt`，在下载目录校验并安装。
 
    ```sh
    sha256sum -c SHA256SUMS.txt
-   dsh plugin --profile <profile> add ./miopiik-iui-0.3.1.tgz
+   dsh plugin --profile <profile> add ./miopiik-iui-0.3.2.tgz
    ```
 
    开发时可直接用 checkout 的绝对路径安装。

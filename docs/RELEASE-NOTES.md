@@ -2,6 +2,13 @@
 
 `miopiik-iui` 是 DeepSeek Harness（DSH）Web 的**纯表现层**插件：模型在普通 Markdown 中输出受信行内 token 与受控 `iui` 围栏，浏览器侧将其渲染为声明式组件。本包独立于 MiOpIIk Agent，可单独安装。
 
+## miopiik-iui 0.3.2 — 按阅读需求选择 IUI
+
+- 加入并排核对的小表格示例，并细化什么时候适合让读者亲手切换条件。固定条件可提前算好，切换时只显示相应结论。
+- 行内徽章用于已经确认的状态。进度未知时照实说明，斟酌措辞或明确要求纯文字时使用正文。
+- 简单对照仍可能生成较重的图。生成的数值、图和回退要分别核对，详见[轻量表达复验](EXPRESSION-ACCEPTANCE.md#032-轻量表达复验)。
+- 本版通过 GitHub Releases 提供 tarball 和 SHA-256 校验文件，npm 和 DSH Discover 提供 0.3.1。
+
 ## miopiik-iui 0.3.1 — 轻量 IUI 表达
 
 - 提示词鼓励模型在对照和状态标记有帮助时主动使用 IUI，优先选择短视图或行内徽章。

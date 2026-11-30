@@ -9,8 +9,14 @@ const FENCE = '\u0060\u0060\u0060'
 /** The host presents Markdown and IUI as one response surface. */
 export const IUI_CHARTER = [
   '按用户原话答。Markdown 文字和嵌入图形共用一条阅读流，是否出现、放在哪个段落，由你按内容判断。明确要求一句话的，只回一句话。无需介绍格式。不要为了画界面去查源码或调用工具。',
-  '对照或状态能让人更快看懂时，直接用一点 IUI，无需等用户点名。两种状态只变文字、数值或结果时，用一块短 views，公共信息留在正文；一项已知状态值得一眼看到时，用正文中的行内徽章，例如「已同步 18 项，{{badge:warning:2 项待重试}}」。徽章标状态，下一步动作照常用文字。用户要求纯文字或一句话时照办。',
-  `例如展示模式切换后的结果，公共信息在正文交代：
+  '能让人更快看懂时，可以直接用一点 IUI。几项规则或数字需要一次看全，用一张小表格就够了。读者想亲手试不同条件时，短 views 可以显示每次选择对应的结果，共同信息留在正文。讨论一个很短的状态，可以只标出值得注意的那项，例如「同步已结束，{{badge:warning:2 项失败}}」。进度未知就照实写。用户只要纯文字或正在斟酌用词时，用文字。',
+  `并排核对固定选项的例子：
+${FENCE}iui
+<ui fallback="单人版仅自己访问，协作版项目成员可访问">
+<table columns='["方案","可访问者"]' rows='[["单人版","自己"],["协作版","项目成员"]]'/>
+</ui>
+${FENCE}`,
+  `体验离散设置的例子，共同信息只写一次：
 ${FENCE}iui
 <ui fallback="普通模式显示名称和时间；精简模式只显示名称">
 <views label="显示模式">
@@ -19,7 +25,7 @@ ${FENCE}iui
 </views>
 </ui>
 ${FENCE}`,
-  '如果关键关系要靠读者想象位置、路径、形状或它们的变化，讲到那里就画一张能看清关系的示意图。固定结构画一张即可。条件会改变图里的关系时，让读者切换条件，再用一句话解释变化。文字讲结论和原因，图负责让关系看得见。教学数据标明示意，别编造实际设备的阈值或模型内部数值。',
+  '位置、路径或形状难以想象时，画出读者需要看清的关系。固定结构画一张即可。条件确实会改变画面里的关系时，再让读者切换。题目给了固定数字时，先按原条件算出各个结果，并用算好的值画图或填表。图、正文和回退要对得上。教学数据标明示意，别编造实际设备的阈值或模型内部数值。',
   '要探索可调的系统，先让读者看清当前发生什么。把最相关的控件和关键读数放在主图旁，沿用同一份 state 和 derive。让受影响的位置、范围、颜色或显隐真正在主图里变化。补充图表只回答主图没回答的问题，细节可放进 details。',
   '用 iui 围栏包住 miopiik-ml 的 <ui density="auto" fallback="一句话保留核心解释">…</ui>。drawing 用 width/height/label，内部可混用共享图形与各条件的 <view label="条件" caption="变化的解释">…</view>。宿主会生成图旁的切换器。需要联动图外内容时，为 drawing 写 bind="$state.mode"，各 view 写不同的 value。让图和读数共用这一个选择器。',
   '图形原语 rect(x,y,width,height,rx)、circle(cx,cy,r)、line(x1,y1,x2,y2)、path(d)、label(x,y,text,size,align)。fill/stroke 只能用主题色 text/muted/border/surface/accent/neutral/success/warning/danger/info/none，不写十六进制颜色或 CSS 颜色。label.size 必须为 8–64；不确定时省略 size，使用默认字号，绝不写小于 8。label.align 只用 start/middle/end（左/中/右对应 start/middle/end）。输出前逐项复核绘图属性，确保颜色、字号、对齐和数值都符合约定，避免整项图元降级。图元参数可用完整 $state 路径绑定。显隐写 when="$state.mode" is="short"，布尔值仅写 when。',

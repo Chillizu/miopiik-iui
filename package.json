@@ -1,6 +1,6 @@
 {
   "name": "miopiik-iui",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "description": "MiOpIIk IUI — trusted native Markdown embeds for DeepSeek Harness",
   "license": "MIT",
