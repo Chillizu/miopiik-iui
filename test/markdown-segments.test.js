@@ -447,8 +447,13 @@ test('MIO-56 标题/分隔线后紧跟的缩进代码同样受保护', () => {
   const rule = '说明\n\n---\n    <ui title="分隔线后代码"></ui>\n    {{icon:check}}\n'
   assert.deepEqual(splitTrustedMarkdown(rule), [{ kind: 'text', text: rule }])
 
-  // 普通段落行之后的 4 空格是段落续行（缩进代码不能打断段落），保持既有裸 UI 兜底行为
+  // 普通段落行之后的 4 空格是段落续行（缩进代码不能打断段落）；它同样不是块级卡片的起点，
+  // 保持文本，避免模型把示例写成段落续行时被渲染成活卡。
   const loose = '段落行\n    <ui title="续行" fallback="f"><text>x</text></ui>'
-  const parts = splitTrustedMarkdown(loose)
-  assert.equal(parts.some((part) => part.kind === 'block' && part.lang === 'ml-bare'), true)
+  assert.deepEqual(splitTrustedMarkdown(loose), [{ kind: 'text', text: loose }])
+  assert.equal(hasTrustedMarkup(loose), false)
+
+  // 0–3 列缩进仍是合法块级位置，保留裸 UI 兜底。
+  const shallow = '段落行\n   <ui title="浅缩进" fallback="f"><text>x</text></ui>'
+  assert.equal(splitTrustedMarkdown(shallow).some((part) => part.kind === 'block' && part.lang === 'ml-bare'), true)
 })

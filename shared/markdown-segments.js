@@ -3,7 +3,7 @@
  *
  * 只认受控标记，绝不把任意 HTML 当组件：
  *   - 块级：```iui 围栏（miopiik-ml 或 JSON AST）；```ink-view 仅历史只读兼容
- *   - 块级容错：模型忘了写围栏时，行首独立出现的顶层 <ui>…</ui> 也按受控 ML 解析
+ *   - 块级容错：模型忘了写围栏时，行首（缩进 0–3 列）独立出现的顶层 <ui>…</ui> 也按受控 ML 解析
  *     （仍走同一套 AST 校验；解析失败原样保留为文本，不执行任何 HTML）
  *   - 行内：{{badge:success:已实现}} / {{icon:check}} / {{code:iapi}}
  *
@@ -146,7 +146,19 @@ function startsInCode(ranges, position) {
   return false
 }
 
-/** 从 from 起（含）找下一个行首候选 <ui：行首允许空白，<ui 后必须是词边界（不是 <uix）。 */
+/** 从行首算起的前导空白列数（tab stop 4），用于判断是否达到缩进代码。 */
+function leadingColumns(line) {
+  let column = 0
+  for (const char of line) {
+    if (char === ' ') column += 1
+    else if (char === '\t') column += 4 - (column % 4)
+    else break
+  }
+  return column
+}
+
+/** 从 from 起（含）找下一个行首候选 <ui：行首缩进必须小于 4 列（4 列起是代码/示例文本，
+ *  包括不能打断段落的段落续行），<ui 后必须是词边界（不是 <uix）。 */
 function findBareUiStart(source, from) {
   let lineStart = from === 0 ? 0 : source.lastIndexOf('\n', from - 1) + 1
   while (lineStart < source.length) {
@@ -154,7 +166,7 @@ function findBareUiStart(source, from) {
     const lineEnd = newline === -1 ? source.length : newline
     const line = source.slice(lineStart, lineEnd)
     const match = /^[ \t]*<ui\b/u.exec(line)
-    if (match !== null) {
+    if (match !== null && leadingColumns(match[0]) < 4) {
       const start = lineStart + match[0].length - 3 // '<ui' 的起点
       if (start >= from) return start
     }
