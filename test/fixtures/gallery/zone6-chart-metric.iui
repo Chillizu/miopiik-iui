@@ -1,0 +1,70 @@
+<ui title="展区六 · 图表基线与指标语义" fallback="正负柱状图围绕真实零线生长；占比图在负值或零合计时保留原始数值；指标变化只用 tone 表达业务好坏。">
+
+  <paragraph>
+    这一区专讲<emphasis>读数的诚实性</emphasis>：柱状图必须有真实的零基线，负值向下而不是伪装成很小的正值；
+    占比图在数据不适合算占比时，宁可不画环，也要把原始数字留在读者眼前；指标的变化颜色只跟随
+    <code>tone</code> 的显式业务语义，而不是靠正负号猜好坏。数据均为示意。
+  </paragraph>
+
+  <state name="barMode" value='"mixed"'/>
+  <state name="donutSwitch" value="false"/>
+
+  <derive name="d.bar" expr='$state.barMode == "mixed" ? [["新增",18],["回退",-7],["修复",12],["遗留",-15],["回归",6]] : [["新增",18],["回退",7],["修复",12],["遗留",15],["回归",6]]'/>
+  <derive name="d.donut" expr='$state.donutSwitch ? [["Web",46],["CLI",-32],["API",22]] : [["Web",46],["CLI",32],["API",22]]'/>
+
+  <divider label="指标变化语义" />
+
+  <row gap="md" align="stretch">
+    <metric label="活跃会话" value="48,296" delta="+12.4%" caption="无 tone：默认中性，不按正负猜好坏" />
+    <metric label="首帧耗时" value="312 ms" delta="-8.1%" caption="tone=success：下降即改善" tone="success" />
+    <metric label="失败率" value="0.42%" delta="+0.11pt" caption="tone=danger：上升即异常" tone="danger" />
+    <metric label="重试次数" value="1,208" delta="+5%" caption="tone=warning：上升需注意" tone="warning" />
+  </row>
+
+  <divider label="零基线柱状图" />
+
+  <grid columns="2" gap="lg">
+    <card title="混合正负柱状" subtitle="正值向上、负值向下，零线按最大值位置落点">
+      <chart kind="bar" series='[["新增",18],["回退",-7],["修复",12],["遗留",-15],["回归",6]]' y-unit="项" source="示意数据" />
+    </card>
+
+    <card title="全负值柱状" subtitle="零线贴近顶部，所有柱体向下悬挂">
+      <chart kind="bar" series='[["周一",-12],["周二",-30],["周三",-20]]' y-unit="项" source="示意数据" />
+    </card>
+
+    <card title="全零值柱状" subtitle="全部标记为零，不出现假的 2px 正向柱">
+      <chart kind="bar" series='[["A",0],["B",0],["C",0]]' y-unit="项" source="示意数据" />
+    </card>
+
+    <card title="绑定柱状切换" subtitle="切换到全正数据后零线回到图底、所有柱体朝上">
+      <segmented label="数据版本" bind="$state.barMode" options='[{"label":"混合正负","value":"mixed"},{"label":"全正","value":"positive"}]' />
+      <chart kind="bar" series="$state.d.bar" y-unit="项" source="示意数据" />
+    </card>
+
+    <card title="占比切换" subtitle="负值数据不画环，但保留每个原始数值">
+      <toggle label="使用负值数据" bind="$state.donutSwitch" />
+      <chart kind="donut" series="$state.d.donut" source="示意数据" />
+    </card>
+
+    <card title="零合计占比" subtitle="合计为 0 时占比同样不可用，原始 0 值仍然可见">
+      <chart kind="donut" series='[["甲",0],["乙",0],["丙",0]]' source="示意数据" />
+    </card>
+
+    <card title="数值溢出柱状" subtitle="两个 ±1e308 仍有有限柱高，零线居中">
+      <chart kind="bar" series='[["A",1e308],["B",-1e308]]' y-unit="项" source="示意数据" />
+    </card>
+
+    <card title="数值溢出占比" subtitle="两个 1e308 归一化后是 50/50，而不是 0%">
+      <chart kind="donut" series='[["A",1e308],["B",1e308]]' source="示意数据" />
+    </card>
+
+    <card title="多曲线数据表" subtitle="曲线下方可展开同源数据表，单位随单元格保留">
+      <chart kind="line" x-scale="linear" x-unit="秒" y-unit="米" series='[["甲",[[0,2],[4,6.125]]],["乙",[[0,3],[4,9]]]]' source="示意数据" />
+    </card>
+
+    <card title="区间数据表" subtitle="区间图同样可展开起止时刻数据">
+      <chart kind="interval" label="处理时段" x-unit="分钟" domain='[0,6]' series='[["组装",0,3,"装配"],["交付",3,6,"发送","accent"]]' source="示意数据" />
+    </card>
+  </grid>
+
+</ui>

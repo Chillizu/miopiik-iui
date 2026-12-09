@@ -229,8 +229,15 @@ test('只包含计算的片段在流式阶段安静等待，完成后显示兜�
   const partial = registry.renderBlockStreaming(source)
   assert.equal(partial.type(partial.props).props.hidden, true)
   const completed = registry.renderBlock(source)
-  const fallback = render(completed).find((node) => node.props['data-iui-output'] === 'invalid')
-  assert.ok(fallback?.children.includes('恢复后逐步消化积压'))
+  const nodes = render(completed)
+  const fallback = nodes.find((node) => node.props['data-iui-output'] === 'invalid')
+  assert.ok(fallback !== undefined)
+  // 整块兜底：受信摘要进入 [data-iui-summary]；原文披露是独立折叠节点（默认收起）。
+  const summary = nodes.find((node) => node.props?.['data-iui-summary'] === '1')
+  assert.equal(summary?.children.join(''), '恢复后逐步消化积压')
+  const disclosure = nodes.find((node) => node.props?.['data-iui-raw'] === '1')
+  assert.ok(disclosure !== undefined, '兜底块应保留可展开的原文披露入口')
+  assert.equal(disclosure.children.some((child) => child?.props?.['data-iui-raw-text'] === '1'), false)
 })
 
 test('绘图复用静态路径而保留同一个图层的动态形状与显隐', () => {
@@ -279,8 +286,15 @@ test('局部、整块和流式兜底保留读者文本并分离诊断', () => {
   const invalid = registry.renderBlock('<ui fallback="读者说明"></ui>')
   assert.equal(invalid.props['data-iui-output'], 'invalid')
   assert.match(invalid.props['data-iui-diagnostics'], /没有可渲染内容/u)
-  assert.equal(renderText(invalid), '读者说明')
-  assert.equal(renderText(registry.renderBlock('{"root":')), '这部分内容暂不可用。')
+  // 摘要与原文披露分离：读者文本只来自受信摘要，原文默认折叠、不进入可见文本。
+  const invalidNodes = render(invalid)
+  assert.equal(invalidNodes.find((node) => node.props?.['data-iui-summary'] === '1')?.children.join(''), '读者说明')
+  assert.ok(invalidNodes.some((node) => node.props?.['data-iui-raw'] === '1'))
+  const brokenJson = registry.renderBlock('{"root":')
+  const brokenNodes = render(brokenJson)
+  assert.equal(brokenNodes.find((node) => node.props?.['data-iui-summary'] === '1')?.children.join(''), '这部分内容暂不可用。')
+  assert.ok(brokenNodes.some((node) => node.props?.['data-iui-raw'] === '1'))
+  assert.doesNotMatch(renderText(invalid), /<ui|fallback=/u, '读者文本不得混入原始围栏源码')
 
   const partial = registry.renderBlock('<ui><text>解说里的 $state.x 是一个符号</text><unknown fallback="原节点说明"/><slider label="坏控件"/><text text="$state.missing"/></ui>')
   assert.match(renderText(partial), /解说里的 \$state\.x 是一个符号 原节点说明/u)

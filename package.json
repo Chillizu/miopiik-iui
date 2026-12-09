@@ -24,6 +24,7 @@
   "files": [
     "icon.svg",
     "index.js",
+    "examples.js",
     "client.js",
     "renderer.js",
     "settings.js",

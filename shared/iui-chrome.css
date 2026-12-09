@@ -829,3 +829,108 @@
     outline-offset: 1px;
   }
 }
+
+/* --- MIO-62：响应式栅格、跨列卡片与表格滚动可发现性 -------------------------
+   声明列数落到 --iui-grid-cols / --iui-grid-gap：宽屏保留声明的 n 列，
+   轨道低于 150px 时按最小列宽自动折叠。数据属性兜底让样式表在宿主未写
+   内联自定义属性时（例如测试用的极简 React 垫片）仍能算出同样结果。 */
+[data-iui-output] { container-type: inline-size; }
+
+.miopiik-grid {
+  --iui-grid-cols: 1;
+  --iui-grid-gap: 10px;
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(150px, calc((100% - (var(--iui-grid-cols) - 1) * var(--iui-grid-gap)) / var(--iui-grid-cols)))), 1fr));
+}
+
+.miopiik-grid[data-iui-grid-cols="2"] { --iui-grid-cols: 2; }
+.miopiik-grid[data-iui-grid-cols="3"] { --iui-grid-cols: 3; }
+.miopiik-grid[data-iui-grid-cols="4"] { --iui-grid-cols: 4; }
+.miopiik-grid[data-iui-grid-cols="5"] { --iui-grid-cols: 5; }
+.miopiik-grid[data-iui-grid-cols="6"] { --iui-grid-cols: 6; }
+
+/* 属性值带单位：支持 typed attr 的引擎精确复算间隙，其余引擎退回 10px 名义值。 */
+.miopiik-grid[data-iui-grid-gap] {
+  --iui-grid-gap: attr(data-iui-grid-gap type(<length>), 10px);
+}
+
+/* columns 缺省或 <=1：保持原有 160px 自适应流。 */
+.miopiik-grid-flow { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+
+.miopiik-grid > [data-iui-card-span="2"] { grid-column: span 2; }
+.miopiik-grid > [data-iui-card-span="3"] { grid-column: span 3; }
+
+/* 窄容器：跨列卡片铺满整行（用 1 / -1 而不是更大的 span，避免隐式列）。 */
+@container (max-width: 560px) {
+  .miopiik-grid > [data-iui-card-span] { grid-column: 1 / -1; }
+}
+
+/* 表格：保留语义，横向滚动容器可聚焦 + 可键盘滚动 + 真实溢出提示。 */
+.miopiik-table-scroll {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--iui-control-rail) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.miopiik-table-scroll:focus-visible {
+  outline: 2px solid var(--iui-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.miopiik-table-scroll::-webkit-scrollbar { block-size: 10px; }
+.miopiik-table-scroll::-webkit-scrollbar-track { background: transparent; }
+.miopiik-table-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--iui-control-rail);
+}
+
+/* 两端阴影只在真实溢出时出现，提示还有未显示的列。 */
+.miopiik-table-scroll[data-iui-table-overflow="1"] {
+  box-shadow:
+    inset 14px 0 14px -14px color-mix(in srgb, var(--iui-text) 34%, transparent),
+    inset -14px 0 14px -14px color-mix(in srgb, var(--iui-text) 34%, transparent);
+}
+
+.miopiik-table-hint {
+  display: none;
+  color: var(--iui-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  padding-block-start: 4px;
+}
+
+.miopiik-table-scroll[data-iui-table-overflow="1"] .miopiik-table-hint { display: block; }
+
+.miopiik-table-scroll th,
+.miopiik-table-scroll td {
+  min-inline-size: 3.25rem;
+  max-inline-size: 16rem;
+  overflow-wrap: anywhere;
+}
+
+/* 长标题 / 长指标 / 长单元格一律在容器内换行，不制造横向页面溢出。 */
+[data-iui-container=card] { overflow-wrap: anywhere; }
+[data-iui-container=card] > * { min-inline-size: 0; max-inline-size: 100%; }
+[data-iui-output] [data-iui-metric] { min-inline-size: 0; }
+[data-iui-output] [data-iui-metric] > .miopiik-control-label,
+[data-iui-output] [data-iui-metric] > .miopiik-metric-value {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .miopiik-table-scroll { scrollbar-width: auto; }
+  .miopiik-table-scroll::-webkit-scrollbar { block-size: 12px; }
+}
+
+@media (forced-colors: active) {
+  .miopiik-table-scroll:focus-visible { outline-color: Highlight; }
+  .miopiik-table-scroll[data-iui-table-overflow="1"] { box-shadow: none; }
+  .miopiik-table-scroll::-webkit-scrollbar-thumb { background: ButtonText; }
+}

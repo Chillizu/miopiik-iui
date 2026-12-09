@@ -1,0 +1,125 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { Config, IUI_CHARTER, IUI_PROMPT_EXAMPLES, IUI_VISUAL_GUIDANCE, apply } from '../index.js'
+import { ML_TAGS } from '../shared/miopiik-ml.js'
+import { parseMiopiikMl } from '../shared/miopiik-ml.js'
+import { TONES, validateAst } from '../shared/iui-ast.js'
+import { splitTrustedBlocks } from '../shared/markdown-segments.js'
+
+const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+
+/** 常驻提示的体量预算：只放规则与最低语法，不让默认请求被语法书占满。 */
+const CHARTER_BUDGET = 2400
+const TOTAL_BUDGET = 8200
+
+const blocksOf = (text) => splitTrustedBlocks(text).filter((part) => part.kind === 'block')
+const stripFence = (block) => block.replace(/^\u0060{3}iui\n/u, '').replace(/\n\u0060{3}$/u, '')
+
+test('常驻章程只留可操作规则与最低语法：无完整示例、体量受预算约束', () => {
+  assert.ok(IUI_CHARTER.length > 0)
+  assert.ok(IUI_CHARTER.length <= CHARTER_BUDGET, `常驻章程 ${IUI_CHARTER.length} 字符，超过预算 ${CHARTER_BUDGET}`)
+  assert.ok(IUI_CHARTER.length + IUI_VISUAL_GUIDANCE.length <= TOTAL_BUDGET, '常驻与按需提示合计超过预算')
+  assert.equal(IUI_CHARTER.includes('\u0060\u0060\u0060'), false, '常驻章程不得携带完整代码围栏')
+  assert.equal(blocksOf(IUI_CHARTER).length, 0, '常驻章程不得携带完整示例')
+  assert.doesNotMatch(IUI_CHARTER, /\n##/u, '常驻章程不写小节标题')
+  // 判断权留给模型，不把"优先普通 Markdown"写成硬性默认。
+  assert.match(IUI_CHARTER, /由你按内容判断/u)
+  assert.doesNotMatch(IUI_CHARTER, /优先普通 Markdown/u)
+  assert.match(IUI_CHARTER, /不要为了画界面去查源码/u)
+  assert.match(IUI_CHARTER, /只要一句话或纯文字/u)
+  assert.match(IUI_CHARTER, /fallback 必填/u)
+})
+
+test('常驻提示鼓励主动呈现有用的关系，并要求核对事实和交互边界', () => {
+  assert.match(IUI_CHARTER, /无需用户点名 IUI/u)
+  assert.doesNotMatch(IUI_CHARTER, /一句话能说清/u)
+  assert.match(IUI_CHARTER, /默认值.*对照值.*边界值/u)
+  assert.match(IUI_CHARTER, /正文、图、读数和文字回退用同一组结果/u)
+  assert.match(IUI_CHARTER, /两个短 view/u)
+  assert.match(IUI_CHARTER, /\{\{badge:warning:待确认\}\}/u)
+})
+
+test('绘图约束保留：只用主题色、字号 8–64、对齐 start/middle/end', () => {
+  for (const token of [...TONES, 'text', 'muted', 'border', 'surface', 'none']) {
+    assert.ok(IUI_CHARTER.includes(token), `章程应列出主题色 ${token}`)
+  }
+  assert.match(IUI_CHARTER, /8[–-]64/u)
+  assert.match(IUI_CHARTER, /start\/middle\/end/u)
+  assert.match(IUI_CHARTER, /不写十六进制颜色或 CSS 颜色/u)
+  assert.match(IUI_CHARTER, /stroke-width/u)
+  assert.match(IUI_CHARTER, /when="\$state\.mode" is="short"/u, '最低语法应保留条件显隐写法')
+  // 模型输出里不允许出现十六进制色值或内联样式。
+  assert.doesNotMatch(IUI_CHARTER, /#[0-9a-f]{3,8}\b/iu)
+  assert.doesNotMatch(IUI_CHARTER, /style=/iu)
+})
+
+test('章程只引用真实支持的组件、图表种类与能力，不承诺未实现的东西', () => {
+  const tags = [...IUI_CHARTER.matchAll(/<([a-z][a-z0-9-]*)/gu)].map((match) => match[1])
+  assert.ok(tags.length >= 5, '章程应给出最低限度可解析的元素名')
+  for (const tag of tags) assert.ok(Object.hasOwn(ML_TAGS, tag), `章程引用了未注册的元素 <${tag}>`)
+  const kinds = /kind 取 ([\w/]+)/u.exec(IUI_CHARTER)
+  assert.ok(kinds !== null, '章程应写明图表种类')
+  for (const kind of kinds[1].split('/')) {
+    assert.ok(['bar', 'line', 'donut', 'interval'].includes(kind), `章程承诺了未实现的图表种类 ${kind}`)
+  }
+  for (const surface of ['metric', 'table', 'chart', 'steps', 'views', 'diagram', 'drawing']) {
+    assert.ok(IUI_CHARTER.includes(surface), `章程缺少真实支持的 ${surface}`)
+  }
+  // 真实能力边界：没有表单提交、网络、脚本、样式、实时数据拉取这些承诺。
+  for (const forbidden of ['qrcode', '二维码', '表单', 'iframe', '<script', 'fetch(', 'WebSocket', 'websocket', '实时刷新', '自动刷新', '拉取数据']) {
+    assert.equal(IUI_CHARTER.includes(forbidden), false, `章程不应承诺 ${forbidden}`)
+  }
+  assert.match(IUI_CHARTER, /禁止自定义脚本、样式、网络和工具调用/u)
+})
+
+test('增强视觉默认关闭；开启后才注入完整语法与示例，关闭时提示段为空', () => {
+  const sections = []
+  const ctx = { inject(names, callback) {
+    assert.deepEqual(names, ['systemPrompt'])
+    callback({ systemPrompt: { section(section) { sections.push(section) } } })
+  } }
+  apply(ctx)
+  assert.equal(sections.length, 2)
+  assert.equal(sections[0].text, IUI_CHARTER)
+  assert.equal(sections[1].text(), '')
+
+  const enabledSections = []
+  apply({ inject(_names, callback) {
+    callback({ systemPrompt: { section(section) { enabledSections.push(section) } } })
+  } }, Config({ enhancedVisuals: true }))
+  assert.equal(enabledSections[1].text(), IUI_VISUAL_GUIDANCE)
+  assert.ok(IUI_VISUAL_GUIDANCE.length > IUI_CHARTER.length, '按需层应比常驻层更详细')
+  const blocks = blocksOf(IUI_VISUAL_GUIDANCE)
+  assert.equal(blocks.length, IUI_PROMPT_EXAMPLES.length, '按需层应带上全部完整示例')
+  // 完整属性细节只在按需层，默认上下文不展开。
+  for (const detail of ['repeat items=', 'kind="interval"', 'polar(', 'rotate(', 'accumulate(', 'marks', 'cursor', 'scrub']) {
+    assert.ok(IUI_VISUAL_GUIDANCE.includes(detail), `按需层缺少完整语法细节 ${detail}`)
+  }
+})
+
+test('长示例独立成模块，全部可解析、零降级，且不回流到常驻章程', () => {
+  assert.equal(IUI_PROMPT_EXAMPLES.length, 3)
+  for (const example of IUI_PROMPT_EXAMPLES) {
+    assert.match(example, /\u0060{3}iui\n/u, '示例必须使用 iui 围栏')
+    const parsed = parseMiopiikMl(stripFence(example))
+    assert.equal(parsed.ok, true, parsed.errors?.join('；'))
+    assert.deepEqual(parsed.degraded, [], '示例在解析阶段不得降级')
+    const checked = validateAst(parsed.doc)
+    assert.equal(checked.ok, true, checked.errors?.join('；'))
+    assert.equal(checked.degraded, 0, '示例在校验阶段不得降级')
+    assert.equal(IUI_CHARTER.includes(example.slice(0, 60)), false, '示例不得回流到常驻章程')
+  }
+  // 示例模块单独可导入，便于按需注入与测试。
+  assert.match(source, /from '\.\/examples\.js'/u)
+  assert.match(readFileSync(new URL('../examples.js', import.meta.url), 'utf8'), /export const IUI_PROMPT_EXAMPLES/u)
+})
+
+test('界面属于最终回答的正文，不要求模型输出思考过程或格式说明', () => {
+  assert.match(IUI_CHARTER, /Markdown 文字和嵌入图形共用一条阅读流/u)
+  assert.match(IUI_CHARTER, /无需介绍格式/u)
+  // 思考折叠由宿主负责；章程不应要求模型自己写思考块或格式说明。
+  for (const forbidden of ['<think', '<thinking', '思考过程', '思维链', 'reasoning', '输出说明']) {
+    assert.equal(IUI_CHARTER.includes(forbidden), false, `章程不应要求模型输出 ${forbidden}`)
+  }
+})

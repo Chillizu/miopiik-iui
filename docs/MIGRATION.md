@@ -20,7 +20,7 @@
 
 ## 3. 历史数据兼容
 
-- 旧 `ink-view` 协议已退役；历史会话与账本数据零迁移、不删除。IUI 的只读 legacy adapter（`shared/legacy-widgets.js`）在渲染时将历史七 Widget spec 映射为 `iui/1` AST 回放；无法映射的类型保留原始文本（不使用旧 spec 的 `fallback` 字段），且不写回账本。
+- 旧 `ink-view` 协议已退役；历史会话与账本数据零迁移、不删除。IUI 的只读 legacy adapter（`shared/legacy-widgets.js`）在渲染时将历史七 Widget spec 映射为 `iui/1` AST 回放；无法映射的类型只显示固定中性提示（`这段旧版内容无法完整显示。`），完整原始 spec 保留在默认收起的「查看原始内容」披露中（首次展开才挂载、只读、可选中复制），旧 spec 的 `fallback` 字段不进入读者视图，且不写回账本。
 - 可使用 `tools/dev/legacy-replay-offline.mjs` 对本机真实 DSH 会话日志执行只读回放校验（传入 `~/.dsh/sessions/<workspace-dir>`；该脚本依赖本机会话数据，不纳入 `npm test`）。本机 53 个会话文件的实测统计：5 个会话含旧围栏、共 15 个独立 `ink-view` spec；其中 12 个映射后通过 `validateAst` 零降级，2 个 mermaid 与 1 个占位 `{...}` 非法 JSON 按原始文本保留，0 个生成非法 AST。
 
 ## 4. 与原 monorepo 的关系

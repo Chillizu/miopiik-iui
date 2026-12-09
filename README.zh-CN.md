@@ -25,8 +25,7 @@ MiOpIIk IUI 是 DeepSeek Harness（DSH）Web 的纯表现层插件。模型输�
 
 已知限制：
 
-1. **非官方、版本耦合的宿主补丁。** 聊天内联渲染需要由 [tools/fork-chat-embeds.mjs](tools/fork-chat-embeds.mjs) 基于特定 DSH 版本（`0.2.2-rc.1`）生成的本地 `@deepseek-ai/dsh-client-ui-chat` fork。DSH 上游尚未提供 Markdown 嵌入 API。未加载该补丁时，聊天中的 `iui` 围栏按普通代码块显示，插件页预览仍可使用，设置页诊断会显式报告未检测到补丁。
-2. **无多版本兼容矩阵。** 当前仅针对 DSH `0.2.2-rc.1` 基线验证，尚未建立跨多个 DSH 版本的兼容矩阵与干净 profile 冷启动全链路验证。
+- **非官方、版本耦合的宿主补丁。** 聊天内联渲染依赖本地 `@deepseek-ai/dsh-client-ui-chat` fork。支持的构建版本及验收范围见[支持矩阵](docs/SUPPORT-MATRIX.md)。未挂载 fork 时，聊天里的 `iui` 围栏按普通代码块显示，插件页预览仍可使用。
 
 原先同列的两项已在 `0.1.0-rc.12` 解除：**跨 token Markdown 有损**改为 DOM 级嫁接（原生 Markdown 先渲染整段，再把行内 token 原位替换——加粗/斜体、选中复制与朗读顺序跨 token 保留），**流式非增量**改为围栏级增量（`iui` 围栏开启后逐段成形、闭合定稿、无入场动画）。残余差异见 [docs/SUPPORT-MATRIX.md](docs/SUPPORT-MATRIX.md)。
 
@@ -79,6 +78,7 @@ MiOpIIk 拆分为两个独立仓库，可同装或单装，互不依赖。
 |---|---|
 | [index.js](index.js) | host 入口。注册 IUI 输出约定和可选的视觉构思指引，不注册工具。 |
 | [shared/markdown-segments.js](shared/markdown-segments.js) | 无状态切分器：切分围栏块与行内 token；模型漏写围栏时兼容识别行首顶层 `<ui>...</ui>`。 |
+| [shared/inline-tokens.js](shared/inline-tokens.js) | 行内 token 的唯一词法与映射入口：AST、DOM 嫁接与 JSX 共用同一份图标/样式映射，保留历史 token 语义与未知 token 的惰性边界。 |
 | [shared/miopiik-ml.js](shared/miopiik-ml.js) | `miopiik-ml` 标签语法解析器，产出待校验的 AST 文档。 |
 | [shared/iui-ast.js](shared/iui-ast.js) | `iui/1` 校验器：`REGISTRY` 白名单、`LIMITS` 预算、绑定路径解析、表格/图表归一与局部降级。 |
 | [shared/legacy-widgets.js](shared/legacy-widgets.js) | 只读适配器，将已退役的七 Widget `ink-view` JSON 映射为 `iui/1` AST。 |
@@ -92,11 +92,11 @@ MiOpIIk 拆分为两个独立仓库，可同装或单装，互不依赖。
 由于当前 DSH 尚未提供官方 Markdown 嵌入扩展点，仓库提供确定性的补丁生成脚本来挂载聊天内渲染钩子：
 
 1. [tools/fork-chat-embeds.mjs](tools/fork-chat-embeds.mjs) 将已安装的 `@deepseek-ai/dsh-client-ui-chat` 复制到 `upstream/dsh-client-ui-chat-embeds/`（生成物，已 gitignore），并在 `AssistantMarkdown` 的 `case "text"` 分支插入一处受控挂钩。
-2. 脚本将精确差异输出至 [patches/chat-markdown-embeds.patch](patches/chat-markdown-embeds.patch)，对生成文件执行 `node --check`，并将 fork 目录下的 `node_modules` 软链到 DSH 依赖树。
+2. 脚本校验生成的 JavaScript，并将 fork 的 `node_modules` 软链到 DSH 依赖树。[补丁记录](patches/chat-markdown-embeds.patch)记录 `0.2.3-alpha.4` 的定位锚点和替换内容。用 `MIOPIIK_FORK_PATCH` 可另存其他受支持版本的记录。
 3. 原生 `AssistantMarkdown`、`ReasoningRow`（折叠、摘要、流式、无障碍）、图片、附件、复制与回放保持原样；仅匹配受信标记的文本片段交由插件渲染。
 4. 挂钩采用 fail-closed 策略：当插件注册表未加载、浏览器偏好关闭或渲染抛错时，片段回退为原生 Markdown 或纯文本兜底。挂钩同时设置 `globalThis.__miopiikMarkdownEmbedsHost = true`，供设置页检测补丁状态。
 
-该补丁属于**非官方、版本耦合的实验性方案**。生成脚本通过源码锚点匹配目标位置，当上游包结构变化时会直接报错退出。升级 DSH 后需重新运行生成脚本，且仅在目标 profile 的 `node_modules` 中建立软链，不修改全局 DSH 安装目录。
+该补丁属于**非官方、版本耦合的实验性方案**。生成器会校验构建版本和源码结构。升级 DSH 后请重新生成，并按[实际 DSH 版本的挂载方式](docs/UPSTREAM-MARKDOWN-EMBED.md#54-挂载与回滚命令)启用。
 
 ## 可以写什么
 
@@ -154,13 +154,13 @@ payload 长度上限为 120 字符，不含花括号或换行。其他代码围�
 | 强调 | `b`、`emphasis` | 置于 `p`/`paragraph` 内；支持 `text`、`strong`。 |
 | 代码 | `code` | 置于 `p`/`paragraph` 内；支持 `text`，行内等宽显示。 |
 | 链接 | `a`、`link` | 置于 `p`/`paragraph` 内；支持 `text`、`href`（仅限 `https://...`、站内 `/...` 或 `#anchor`）。 |
-| 行/列 | `row`、`column` | 布局容器；支持 `gap`、`align`。 |
-| 网格 | `grid` | 支持 `columns`（1-6）、`gap`、`align`。 |
-| 卡片 | `card` | 容器；支持 `title`、`subtitle`、`gap`、`span`、`align`。 |
+| 行/列 | `row`、`column` | 布局容器；支持 `gap`、`align`。非自适应的 row 在宽屏保留声明的子项列数，单列轨道窄于 150px 时折叠为更少的列。 |
+| 网格 | `grid` | 支持 `columns`（1-6）、`gap`、`align`。宽容器保留声明列数；单列轨道窄于 150px 时按最小列宽折叠，而不是整体横向溢出。 |
+| 卡片 | `card` | 容器；支持 `title`、`subtitle`、`gap`、`span`、`align`。窄容器下 `span` > 1 的卡片铺满整行，不产生隐式列。 |
 | 分隔 | `divider` | 可选 `label`。 |
-| 指标 | `metric` | 支持 `label`、`value`、`unit`、`delta`、`caption`/`note`、`tone`；值可绑定 `$state`。 |
-| 表格 | `table` | `columns`（1-12 个字符串或 `{key,label}` 描述符）、`rows`（最多 200 行数组或对象）、`caption`、`filter`（绑定 `$state.*`，浏览器内本地过滤）。 |
-| 图表 | `chart` | `kind`（`bar`、`line`、`donut` 或 `interval`）、`series`（数据数组或 `$state` 绑定）、`source`。 |
+| 指标 | `metric` | 支持 `label`、`value`、`unit`、`delta`、`caption`/`note`、`tone`；值可绑定 `$state`。`delta` 默认中性、不按符号猜好坏；只有显式 `tone` 才表达业务语义（success = 良好、warning = 需注意、danger = 异常、info/accent = 提示），颜色与读屏文本都取自它——因此 `-8.1%` 可以是改善，`+5%` 可以是恶化。 |
+| 表格 | `table` | `columns`（1-12 个字符串或 `{key,label}` 描述符）、`rows`（最多 200 行数组或对象）、`caption`、`filter`（绑定 `$state.*`，浏览器内本地过滤）。保留 `table`/`thead`/`tbody`/`th scope` 语义；列放不下时在自己的可聚焦容器里横向滚动，方向键（及 Home/End）可滚动，只有真实测量到溢出后才显示提示与边缘阴影。 |
+| 图表 | `chart` | `kind`（`bar`、`line`、`donut` 或 `interval`）、`series`（数据数组或 `$state` 绑定）、`source`。柱图使用真实零基线：正值向上、负值向下，数值先按幅度归一化，巨大有限数不会撑破几何。环图要求非负数值且合计为正；否则显示明确提示并保留每个原始数字，不画环、不给假百分比。每张图都带默认收起的「查看数据」语义表格，与图形同源。 |
 | 进度 | `progress` | `value` >= 0（数字或 `$state` 绑定）、`max` > 0、`label`、`tone`。 |
 | 提示条 | `callout` | `tone`、`title`、`text`；可含子节点。 |
 | 空状态 | `empty` | `text`/`title`/`description`、`icon`。 |
@@ -183,20 +183,22 @@ payload 长度上限为 120 字符，不含花括号或换行。其他代码围�
 
 任何组件都可写 `when="$state.*"`（可配 `is="值"` 做等值切换），按本地状态控制自身显隐。组件白名单由 [shared/iui-ast.js](shared/iui-ast.js) 的 `REGISTRY` 强制执行，未知标签会局部降级。
 
+响应式折叠完全由 CSS 完成：IUI 输出根是 `container-type: inline-size` 的查询容器，栅格通过 `--iui-grid-cols`/`--iui-grid-gap`（并以 `data-iui-grid-cols` 兜底）发布声明列数，不再写内联列模板。因此同一份 AST 适配所有宽度：多列 row/grid 在宽容器保留声明列数，单列轨道窄于 150px 时折叠；跨列卡片退化为整行；表格保留原生 `table` 语义，并在自己的、可聚焦且可键盘滚动的容器里横向滚动。
+
 ### 本地状态与绑定
 
 控件写入本地 `$state`，组件通过 `$state.a.b` 等点号路径读取。受限表达式用于 `derive`、图表和表格数据、显隐，以及绘图坐标和标签。支持四则、比较与固定的函数集合，其中 `sin`、`cos` 使用弧度，也可使用 `exp`。交互在浏览器内重算当前消息，无需发起模型请求。`$data` 保留给未来的只读输入，目前解析为空缺。
 
 ### 旧 `ink-view` 协议回放
 
-旧 `ink-view` 七 Widget 协议（`dataset`、`graph`、`timeline`、`text`、`choice`、`media`、`layout`）已退役。历史会话数据零迁移：渲染前由 `shared/legacy-widgets.js` 将 fenced `ink-view` JSON 只读映射为 `iui/1` AST 回放。无法映射的 spec 保留原始文本显示（不使用旧 spec 的 `fallback` 字段），`choice` 动作仅显示为静态选项文本，且不写回会话或账本。旧协议的设计历史归档于 [docs/EXTRA-UI.md](docs/EXTRA-UI.md)。
+旧 `ink-view` 七 Widget 协议（`dataset`、`graph`、`timeline`、`text`、`choice`、`media`、`layout`）已退役。历史会话数据零迁移：渲染前由 `shared/legacy-widgets.js` 将 fenced `ink-view` JSON 只读映射为 `iui/1` AST 回放。无法映射的 spec 显示固定中性提示（`这段旧版内容无法完整显示。`），完整原始 spec 保留在默认收起的「查看原始内容」披露中；旧 spec 的 `fallback` 字段不作为读者摘要显示，`choice` 动作仅显示为静态选项文本，且不写回会话或账本。旧协议的设计历史归档于 [docs/EXTRA-UI.md](docs/EXTRA-UI.md)。
 
 ### 插件页
 
 插件只注册一个 DSH 界面入口：**插件 → 已安装 → MiOpIIk IUI**（`plugins.bundle.config`）。用户能调整和想看的都在这一页——不注册设置页页签，不写小作文：
 
 - **渲染开关**：浏览器本地「在聊天中显示 IUI」偏好（存 `localStorage`，切换后刷新页面让历史消息重渲）。
-- **增强视觉构思**：默认关闭。开启后为当前 profile 增加一段提示，帮助模型选择构图、组织视图，并检查控件、图形和读数的联动。
+- **增强视觉构思**：默认关闭。开启后为当前 profile 追加按需提示——构图方法、完整语法细节与示例，帮助模型选择构图、组织视图，并检查控件、图形和读数的联动。
 - **实时预览**：真实渲染器 + 演示数据；切换只改本地状态。
 - **状态行**：插件版本、宿主补丁状态（已加载 / 未检测到）、渲染器连接。
 - **可复制示例**：可直接粘贴测试的 Markdown 片段。
@@ -208,7 +210,7 @@ payload 长度上限为 120 字符，不含花括号或换行。其他代码围�
 - 组件白名单校验与各类型属性归一化。
 - 资源预算：最多 120 个节点、深度 6、图表 60 个点、segmented 6 个选项、单文本节点 2000 字符、state/table 载荷 16384 字节、表格 200 行、12 列。
 - 拒绝绑定路径、状态对象与表格列中的原型污染属性名（`__proto__`、`constructor`、`prototype`）。
-- 根节点非法、超深或节点数超限时整块拒绝（fail-closed），展示该块的 `fallback` 文本。
+- 根节点非法、超深或节点数超限时整块拒绝（fail-closed）：受信纯文本 `fallback` 摘要以 `role="status"` 展示，完整原始围栏文本放进默认收起的「查看原始内容」披露（`<details data-iui-raw="1">`）。完整原文只在首次展开时挂载，作为只读、可选中/复制的纯文本提供（`复制原文` 走 `navigator.clipboard`，不可用时明确提示），绝不执行、不二次解析；流式阶段不出现原文披露。
 - 语法无法解析的围栏交回原生 Markdown 按原始文本展示。
 - 子树校验失败时仅将该子树降级为文本节点，同级与父级布局保持正常渲染。
 - 挂钩边界捕获到运行异常时，回退为带 `data-miopiik-embed-fallback` 属性的纯文本节点。
@@ -255,13 +257,13 @@ payload 长度上限为 120 字符，不含花括号或换行。其他代码围�
 ```
 ~~~
 
-[index.js](index.js) 注入的系统提示词约定：默认优先使用普通 Markdown，仅在数据对比、趋势展示或本地视图切换更清晰时输出 IUI，且不为渲染界面去查找源码或调用工具。相关审计记录见 [docs/IUI-NATURAL-OUTPUT-AUDIT.md](docs/IUI-NATURAL-OUTPUT-AUDIT.md)。
+[index.js](index.js) 注入的系统提示词分两层：常驻部分只给可操作的表达规则与最低限度语法；长示例与完整属性细节放在「增强视觉构思」开启后的按需层。用不用、用多少交给模型按内容判断：短答或用户明确要纯文字时只回文字，只有关系或变化值得比较时才用图表或控件。提示分层、表达时机与真实能力核对见 [docs/EXPRESSION-TIMING.md](docs/EXPRESSION-TIMING.md)，固定钟点验收记录见 [docs/FIXED-MOMENTS-ACCEPTANCE.md](docs/FIXED-MOMENTS-ACCEPTANCE.md)，相关审计记录见 [docs/IUI-NATURAL-OUTPUT-AUDIT.md](docs/IUI-NATURAL-OUTPUT-AUDIT.md)。
 
 ## 支持范围
 
 | 项 | 要求 |
 |---|---|
-| DSH | 仅 DSH Web（`web` profile）。测试基线：DSH `0.2.2-rc.1`。 |
+| DSH | DSH Web（`web` profile），覆盖 `0.2.2-rc.1`、`0.2.2-rc.5`、`0.2.3-alpha.4` 的聊天构建。 |
 | Node.js | `>= 23.6`（`package.json` `engines`）。 |
 | DSH CLI | `dsh plugin --profile <profile> add/remove`。 |
 | 浏览器 | Chromium（隔离 DOM 测试环境）。 |
@@ -321,9 +323,9 @@ payload 长度上限为 120 字符，不含花括号或换行。其他代码围�
    MIOPIIK_DSH_DIR=/path/to/dsh/installation node tools/fork-chat-embeds.mjs --check
    ```
 
-   生成产物位于 `upstream/dsh-client-ui-chat-embeds/`（已 gitignore），补丁差异写入 [patches/chat-markdown-embeds.patch](patches/chat-markdown-embeds.patch)（可通过 `MIOPIIK_FORK_DIR` 与 `MIOPIIK_FORK_PATCH` 覆盖）。`--check` 为只读校验，在无 DSH 安装或尚未生成 fork 的机器上返回退出码 `0`。请仅在无运行中任务加载该目录时生成或更新 fork。详情见 [docs/UPSTREAM-MARKDOWN-EMBED.md](docs/UPSTREAM-MARKDOWN-EMBED.md)。
+   默认 fork 生成在 `upstream/dsh-client-ui-chat-embeds/`，可通过 `MIOPIIK_FORK_DIR` 改到临时目录。`--check` 只读比对生成文件和依赖，在无 DSH 安装或无生成物时跳过。请在目标进程未使用此目录时更新。详见[补丁说明](docs/UPSTREAM-MARKDOWN-EMBED.md)。
 
-4. 将目标 profile 下的 `@deepseek-ai/dsh-client-ui-chat` 软链指向生成的 fork（保持全局 DSH 安装目录不变）：
+4. `0.2.2-rc.1` 在目标 profile 内将 `@deepseek-ai/dsh-client-ui-chat` 链接到生成的 fork。`0.2.2-rc.5` 和 `0.2.3-alpha.4` 在[隔离 DSH 安装副本](docs/UPSTREAM-MARKDOWN-EMBED.md#54-挂载与回滚命令)内链接该包。
 
    ```sh
    cd <profile>/node_modules/@deepseek-ai
@@ -376,7 +378,7 @@ payload 长度上限为 120 字符，不含花括号或换行。其他代码围�
 |---|---|---|
 | 浏览器偏好 `miopiik.markdownEmbeds` | 浏览器 `localStorage` | `"0"` 关闭当前浏览器的聊天内 IUI 渲染；其他值或未设置时开启。切换后自动刷新页面。 |
 | 渲染开关（UI） | **插件 → 已安装 → MiOpIIk IUI** | `miopiik.markdownEmbeds` 的界面开关，仅作用于当前浏览器。 |
-| `enhancedVisuals` | DSH profile 的 `miopiik-iui` 配置 | 布尔值，默认 `false`。「增强视觉构思」修改此项，下次模型请求装配提示词时生效。 |
+| `enhancedVisuals` | DSH profile 的 `miopiik-iui` 配置 | 布尔值，默认 `false`。「增强视觉构思」修改此项；开启后额外注入构图方法、完整语法细节与示例，下次模型请求装配提示词时生效。 |
 | 宿主补丁标记 `globalThis.__miopiikMarkdownEmbedsHost` | 浏览器 `globalThis` | `ui-chat` 挂钩加载时置为 `true`，供设置页诊断读取。 |
 | 嵌入注册表 `globalThis.__miopiikMarkdownEmbeds` | 浏览器 `globalThis` | 由 `client.js` 注册（含 `segments`、`renderInline`、`renderBlock`）。 |
 | bundle patch `cordis.patch.yml` | 包根目录（`dsh.bundle.patch`） | 向 DSH 声明 host 与 client 入口。 |
@@ -422,7 +424,7 @@ node tools/fork-chat-embeds.mjs --check
 
 **为什么 `0.1.1` 是正式版，却仍然要打宿主补丁？**
 
-两项 stable blocker 尚未解除：聊天内联渲染依赖非官方、版本耦合的 `@deepseek-ai/dsh-client-ui-chat` 补丁；尚无跨版本兼容矩阵。此前的跨 token Markdown 有损与流式非增量已在 `0.1.0-rc.12` 解除。详见 [docs/IUI-V1-RELEASE-CANDIDATE.md](docs/IUI-V1-RELEASE-CANDIDATE.md)。
+插件包可以独立安装。聊天内联渲染还需要为实际 DSH 版本生成的宿主 fork。详见[支持矩阵](docs/SUPPORT-MATRIX.md)。
 
 **不打 chat 补丁会怎样？**
 
@@ -442,11 +444,10 @@ node tools/fork-chat-embeds.mjs --check
 
 ## 局限
 
-- **单反引号行内代码中的 token 会被识别。** 切分器在普通段落（含单反引号内文本）匹配行内 token；展示字面 token 示例请使用围栏代码块。
-- **版本耦合的实验性补丁。** 宿主挂钩基于 DSH `0.2.2-rc.1` 的 `ui-chat` 包锚点生成，DSH 升级后需重新生成。
+- **版本耦合的实验性补丁。** 每次升级至受支持的 DSH 版本，应重新生成 `ui-chat` fork。遇到不支持的构建时，生成器会在复制文件前报错。
 - **本地 fork 不可作为官方包发布。** `upstream/dsh-client-ui-chat-embeds/` 仅供本地受控 profile 链接使用。
-- **旧 `ink-view` 仅做只读回放。** 七 Widget 协议已退役；历史数据零迁移，由只读 legacy adapter 映射回放，`choice` 动作不执行，无法映射的 spec 保留原始文本（不使用旧 spec 的 `fallback` 字段），不写回账本。
-- **无多版本与完整无障碍矩阵。** 当前仅覆盖 DSH `0.2.2-rc.1` 及基础深色/窄屏检查，未完成完整主题与屏幕阅读器测试矩阵。
+- **旧 `ink-view` 仅做只读回放。** 七 Widget 协议已退役；历史数据零迁移，由只读 legacy adapter 映射回放，`choice` 动作不执行，无法映射的 spec 只显示固定中性提示并在默认收起的「查看原始内容」中提供完整原文（旧 spec 的 `fallback` 字段不进入读者视图），不写回账本。
+- **无障碍验证范围。** Chromium 覆盖 360px、420px 和桌面宽度下的栅格折叠、表格键盘滚动和触摸目标尺寸。完整屏幕阅读器测试暂未覆盖。
 - **模型输出受提示词引导。** 输出约定通过 system prompt 注入，模型遵从率分析见 [docs/IUI-NATURAL-OUTPUT-AUDIT.md](docs/IUI-NATURAL-OUTPUT-AUDIT.md)。
 
 ## 贡献

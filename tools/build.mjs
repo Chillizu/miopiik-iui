@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Build standalone DSH client bundle. --check is read-only. */
 import { readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -44,7 +44,8 @@ export function build() {
     closure('iui-expr.js', 'IUI_EXPR', ['EXPR_LIMITS', 'compileExpr', 'evaluateExpr', 'exprRefs']),
     closure('iui-ast.js', 'IUI_AST', ['IUI_VERSION', 'REGISTRY', 'LIMITS', 'INLINE_TYPES', 'TONES', 'ICONS', 'readBinding', 'resolveValue', 'validateAst', 'selectDerivePlan', 'writeStatePath', 'localActionValue', 'drawingProps', 'positionalTableColumns', 'tableMatrix', 'chartMatrix', 'chartTraces', 'chartMarks', 'chartIntervals', 'degradeToText'], 'const { EXPR_LIMITS, compileExpr } = IUI_EXPR'),
     closure('miopiik-ml.js', 'MIOPIIK_ML', ['ML_VERSION', 'ML_TAGS', 'parseMiopiikMl']),
-    closure('markdown-segments.js', 'MARKDOWN_SEGMENTS', ['INLINE_TOKEN', 'BLOCK_FENCE', 'splitTrustedMarkdown', 'hasTrustedMarkup', 'splitTrustedBlocks', 'splitStreamingFence', 'graftTrustedInline']),
+    closure('inline-tokens.js', 'INLINE_TOKENS', ['INLINE_TOKEN', 'scanInlineTokens', 'readInlineToken', 'describeInlineNode', 'describeInlineToken', 'inlineBadgePaint'], 'const { TONES, ICONS } = IUI_AST'),
+    closure('markdown-segments.js', 'MARKDOWN_SEGMENTS', ['INLINE_TOKEN', 'BLOCK_FENCE', 'splitTrustedMarkdown', 'hasTrustedMarkup', 'splitTrustedBlocks', 'splitStreamingFence', 'graftTrustedInline'], 'const { INLINE_TOKEN: INLINE_TOKEN_SOURCE, readInlineToken, scanInlineTokens } = INLINE_TOKENS'),
     closure('diagram-geometry.js', 'DIAGRAM_GEO', ['diagramEdges', 'diagramFallbackAnchors', 'placeDiagramCaptions']),
     closure('drawing-label-layout.js', 'DRAWING_LABEL_LAYOUT', ['placeDrawingLabels']),
     closure('frame-theme.js', 'FRAME_THEME', ['FRAME_PRESET_ATTR', 'readHostTheme', 'framePresetCss', 'framePresetStyle']),
@@ -95,13 +96,17 @@ export function build() {
   ].join('\n').replace(/[ \t]+$/gmu, '')
 }
 
-const output = join(root, 'client.js')
-if (process.argv.includes('--check')) {
-  if (readFileSync(output, 'utf8') !== build()) {
-    console.error('client.js out of sync; run node tools/build.mjs')
-    process.exitCode = 1
-  } else console.log('standalone IUI client bundle: in sync')
-} else {
-  writeFileSync(output, build(), 'utf8')
-  console.log('wrote', output)
+// 仅在作为 CLI 运行时读写 client.js；测试可 import { build } 生成临时 bundle。
+const invokedDirectly = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (invokedDirectly) {
+  const output = join(root, 'client.js')
+  if (process.argv.includes('--check')) {
+    if (readFileSync(output, 'utf8') !== build()) {
+      console.error('client.js out of sync; run node tools/build.mjs')
+      process.exitCode = 1
+    } else console.log('standalone IUI client bundle: in sync')
+  } else {
+    writeFileSync(output, build(), 'utf8')
+    console.log('wrote', output)
+  }
 }

@@ -5,7 +5,8 @@
  * 但历史消息不能丢：这里把旧 spec 映射成新 AST，再走同一套 validateAst 与新渲染器。
  * 规则：
  *  - 只读，绝不写回、不改原始 JSONL；
- *  - 映射不了的 widget（如 mermaid）返回失败，由调用方显示旧 spec 自带的 fallback 文本；
+ *  - 映射不了的 widget（如 mermaid）返回失败；旧 spec 的 fallback 字段**不进入读者视图**，
+ *    调用方只给固定中性提示 + 原文披露（见 README/MIGRATION 的信任边界）；
  *  - 所有产出仍要经过 validateAst，预算/安全边界不变。
  */
 
@@ -142,7 +143,6 @@ export function adoptLegacySpec(input) {
     doc: {
       version: 'iui/1',
       title: typeof input.title === 'string' ? input.title : '',
-      fallback,
       state: {},
       root,
     },

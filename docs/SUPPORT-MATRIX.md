@@ -10,7 +10,7 @@
 | 依赖另一个包 | 否：可单装（仅提供 IUI 表现层），也可与 MiOpIIk Agent 同装 |
 | Tarball 安装 | 支持（由 `npm run check` 执行真实打包并校验 import 图） |
 | 运行中 profile 安装 | 安装后需重启该 profile 的 DSH 进程生效；安装脚本默认 dry-run，拒绝在未确认时写入 `web` profile |
-| DSH 测试基线 | `0.2.2-rc.1` |
+| DSH 聊天构建 | `0.2.2-rc.1` 通过补丁生成回归。`0.2.2-rc.5`、`0.2.3-alpha.4` 通过补丁生成与隔离 DSH Web 的 Chromium 验收。 |
 | Node | `>= 23.6` |
 | 平台 | web（DSH Web GUI）；仅 web profile |
 | 宿主补丁依赖 | **聊天内联渲染需要实验性 chat 包补丁**（见下方说明）；未加载补丁时仅插件页与设置页预览可用 |
@@ -30,8 +30,8 @@ IUI 的聊天内嵌渲染依赖对 `@deepseek-ai/dsh-client-ui-chat` 的**非官
 ## 已知限制（0.1.0 发布时仍未消除）
 
 1. **非官方、版本耦合的 `@deepseek-ai/dsh-client-ui-chat` patch**：DSH 升级后若 `AssistantMarkdown` 结构变化，需重新运行 `tools/fork-chat-embeds.mjs` 生成 fork。
-2. **无多版本矩阵**：当前仅在 DSH `0.2.2-rc.1` 基线上验证，尚未覆盖跨多个 DSH 版本的兼容测试矩阵。
-3. **旧 `ink-view` 只读回放**：旧协议已退役；历史数据零迁移，由 IUI 只读 adapter 回放，无法映射的 spec 保留原始文本（不使用旧 spec 的 `fallback` 字段），且不写回账本。
+2. **浏览器验收范围**：隔离 Web 回归覆盖流式与完成态、跨卡片引用式链接、原生文字交互、思考折叠、缩进和围栏代码、无法解析时的回退。独立画廊覆盖 360、420、1280 像素下的布局、触摸操作和键盘滚动。
+3. **旧 `ink-view` 只读回放**：旧协议已退役；历史数据零迁移，由 IUI 只读 adapter 回放，无法映射的 spec 只显示固定中性提示（`这段旧版内容无法完整显示。`），完整原始 spec 可在默认收起的「查看原始内容」中展开查看（旧 spec 的 `fallback` 字段不进入读者视图），且不写回账本。
 
 ### 已在 `0.1.0-rc.12` 解除（保留记录与残余边界）
 

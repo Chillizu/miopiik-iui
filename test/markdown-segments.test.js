@@ -242,3 +242,213 @@ test('流式增量同样只认行首收尾：行内 ``` 期间不结束围栏', 
   const closed = splitStreamingFence('```iui\n<ui title="a"></ui>\n```\n')
   assert.equal(closed.hasOpen, false, '独占一行的 ``` 正常闭合')
 })
+
+// --- MIO-56：代码区域识别（缩进代码块 / 普通围栏 / 行内代码 span）与裸 UI 有界 ---
+
+test('MIO-56 四空格缩进代码块：裸 <ui> 与行内 token 保持代码文本', () => {
+  const md = '示例：\n\n    <ui title="代码示例"></ui>\n    {{badge:success:代码里}}\n\n结束。'
+  assert.deepEqual(splitTrustedMarkdown(md), [{ kind: 'text', text: md }])
+  assert.deepEqual(splitTrustedBlocks(md), [{ kind: 'text', text: md }])
+  assert.equal(hasTrustedMarkup(md), false)
+})
+
+test('MIO-56 tab 缩进代码块与 CRLF：同样不产生任何片段', () => {
+  const tab = '示例：\n\n\t<ui title="tab 示例"></ui>\n\t{{icon:check}}\n\n结束。'
+  assert.deepEqual(splitTrustedMarkdown(tab), [{ kind: 'text', text: tab }])
+  assert.equal(hasTrustedMarkup(tab), false)
+
+  const crlf = '示例：\r\n\r\n    <ui title="crlf 示例"></ui>\r\n    {{badge:success:crlf}}\r\n\r\n结束。'
+  assert.deepEqual(splitTrustedMarkdown(crlf), [{ kind: 'text', text: crlf }])
+  assert.equal(hasTrustedMarkup(crlf), false)
+})
+
+test('MIO-56 行内代码 span：token 不切分，跨行裸 <ui> 也不成块', () => {
+  const single = '写法 `{{badge:success:行内代码}}` 与 ``{{icon:check}}`` 都保持字面量。'
+  assert.deepEqual(splitTrustedMarkdown(single), [{ kind: 'text', text: single }])
+  assert.equal(hasTrustedMarkup(single), false)
+
+  const multiline = '跨行代码：`标签\n<ui title="行内"></ui>\n` 结束'
+  assert.deepEqual(splitTrustedMarkdown(multiline), [{ kind: 'text', text: multiline }])
+  assert.equal(hasTrustedMarkup(multiline), false)
+
+  // 未闭合的反引号按字面处理，不影响后面的正常 token
+  const unclosed = '一个反引号 ` 后面 {{badge:success:正常}}。'
+  const parts = splitTrustedMarkdown(unclosed)
+  assert.deepEqual(parts.map((part) => part.kind), ['text', 'inline', 'text'])
+  assert.deepEqual(parts[1].node, { type: 'badge', props: { tone: 'success', text: '正常' } })
+})
+
+test('MIO-56 普通语言围栏：内部 <ui> 与 token 保持代码文本（回归）', () => {
+  const md = '参考：\n```js\nconst x = "<ui title=\\"a\\"></ui>"\nconst b = "{{badge:success:x}}"\n```\n结束'
+  assert.deepEqual(splitTrustedMarkdown(md), [{ kind: 'text', text: md }])
+  assert.deepEqual(splitTrustedBlocks(md), [{ kind: 'text', text: md }])
+  assert.equal(hasTrustedMarkup(md), false)
+})
+
+test('MIO-56 缩进代码结束后正文裸 <ui> 仍成块（不越界，也不误伤）', () => {
+  const md = '示例：\n\n    <ui title="示例"></ui>\n\n正文。\n\n<ui title="真组件" fallback="f"><text>x</text></ui>\n\n尾巴。'
+  const parts = splitTrustedMarkdown(md)
+  assert.deepEqual(parts.map((part) => part.kind), ['text', 'block', 'text'])
+  assert.equal(parts[1].lang, 'ml-bare')
+  assert.match(parts[1].raw, /^<ui title="真组件"/u)
+  assert.match(parts[0].text, /^示例：\n\n    <ui title="示例"><\/ui>/u, '缩进示例原样留在文本段里')
+  assert.equal(hasTrustedMarkup(md), true, '真实裸 UI 仍算受信标记')
+})
+
+test('MIO-56 裸 UI：块内空行照常渲染，未闭合时不吞后续正文', () => {
+  // 块内空行是合法写法（miopiik-ml 常分多段），不能被当成段落边界而放弃识别
+  const multiline = '<ui title="多段" fallback="f">\n<row><text>a</text></row>\n\n<row><text>b</text></row>\n</ui>'
+  const parts = splitTrustedMarkdown(multiline)
+  assert.deepEqual(parts.map((part) => part.kind), ['block'])
+  assert.equal(parts[0].lang, 'ml-bare')
+  assert.match(parts[0].raw, /<text>a<\/text>[\s\S]*\n\n[\s\S]*<text>b<\/text>/u)
+
+  // 开标签后紧跟空行、两个 <text> 之间再空行：同样是完整合法块
+  const spaced = '<ui density="auto" fallback="f">\n\n<text>一</text>\n\n<text>二</text>\n\n</ui>'
+  const spacedParts = splitTrustedMarkdown(spaced)
+  assert.deepEqual(spacedParts.map((part) => part.kind), ['block'])
+  assert.equal(spacedParts[0].raw, spaced)
+
+  // 没有闭合标签：非贪婪匹配不成立，整段原样保留（不吞后面的正文）
+  const unclosed = '说明\n\n<ui title="半截">\n\n后面这段是正文，没有闭合标签。\n\n尾巴。'
+  assert.deepEqual(splitTrustedMarkdown(unclosed), [{ kind: 'text', text: unclosed }])
+  assert.equal(hasTrustedMarkup(unclosed), false)
+})
+
+test('MIO-56 未闭合首块不吞后续合法块：首段留文本，后面的裸 UI 仍成 block', () => {
+  const md = '<ui title="未闭合">\n\n中间文字\n\n<ui title="合法" fallback="f"><text>x</text></ui>\n\n尾巴'
+  const parts = splitTrustedMarkdown(md)
+  assert.deepEqual(parts.map((part) => part.kind), ['text', 'block', 'text'])
+  assert.match(parts[0].text, /^<ui title="未闭合">\n\n中间文字\n\n$/u, '未闭合首块按原文留在文本里')
+  assert.match(parts[1].raw, /^<ui title="合法" fallback="f">/u, '后面的合法裸 UI 正常成块')
+  assert.match(parts[2].text, /尾巴/u)
+
+  // 只有未闭合 <ui>（没有任何 </ui>）：不产生 block，全部原文
+  const lonely = '说明\n\n<ui title="没有闭合">\n\n中间文字\n\n尾巴。'
+  assert.deepEqual(splitTrustedMarkdown(lonely), [{ kind: 'text', text: lonely }])
+  assert.equal(hasTrustedMarkup(lonely), false)
+})
+
+test('MIO-56 缩进代码按 4 列制表位计算：空格+Tab 累计到第 4 列也算代码', () => {
+  // 4 空格、1 tab、2 空格+tab、1 空格+tab（tab stop 4）都到第 4 列
+  for (const indent of ['    ', '\t', '  \t', ' \t', '   \t']) {
+    const md = `示例：\n\n${indent}<ui title="代码"></ui>\n${indent}{{badge:success:代码}}\n\n结束。`
+    const label = `缩进 ${JSON.stringify(indent)}`
+    assert.deepEqual(splitTrustedMarkdown(md), [{ kind: 'text', text: md }], label)
+    assert.deepEqual(splitTrustedBlocks(md), [{ kind: 'text', text: md }], label)
+    assert.equal(hasTrustedMarkup(md), false, label)
+  }
+
+  // 3 空格 + 正文：不是缩进代码，裸 <ui> 仍识别、token 仍切分
+  const three = '示例：\n\n   <ui title="正文" fallback="f"><text>x</text></ui>\n'
+  assert.equal(splitTrustedMarkdown(three).some((part) => part.kind === 'block'), true)
+  const token = '示例：\n\n   {{badge:success:正文}}\n'
+  assert.equal(hasTrustedMarkup(token), true)
+})
+
+test('MIO-56 列表/引用行首的 <ui> 属容器内嵌：不识别为块，容器文本原样保留', () => {
+  const list = '- <ui title="列表内" fallback="f"><text>x</text></ui>\n- 第二项 {{badge:success:保留}}'
+  const listParts = splitTrustedMarkdown(list)
+  assert.equal(listParts.some((part) => part.kind === 'block'), false, '行首是列表 marker，不是裸 UI')
+  const listText = listParts.filter((part) => part.kind === 'text').map((part) => part.text).join('')
+  assert.match(listText, /^- <ui title="列表内"/u, '列表 marker 与内嵌标签原样保留')
+  assert.match(listText, /\n- 第二项 $/u)
+  assert.equal(listParts.filter((part) => part.kind === 'inline').length, 1, '容器内的行内 token 照常切分')
+
+  const quote = '> <ui title="引用内" fallback="f"><text>x</text></ui>\n> 第二行'
+  const quoteParts = splitTrustedMarkdown(quote)
+  assert.equal(quoteParts.some((part) => part.kind === 'block'), false)
+  assert.equal(quoteParts[0].text, quote, '引用行原样保留')
+  assert.deepEqual(splitTrustedBlocks(quote), [{ kind: 'text', text: quote }])
+})
+
+test('MIO-56 缩进代码里未闭合的 <ui> 不连带吞掉后面的真裸 UI', () => {
+  const md = '示例：\n\n    <ui title="代码示例">\n\n正文。\n\n<ui title="真组件" fallback="f"><text>x</text></ui>\n\n尾巴。'
+  const parts = splitTrustedMarkdown(md)
+  assert.deepEqual(parts.map((part) => part.kind), ['text', 'block', 'text'])
+  assert.match(parts[1].raw, /^<ui title="真组件"/u)
+  assert.match(parts[0].text, /    <ui title="代码示例">/u)
+})
+
+test('MIO-56 混排顺序与内容：文字+列表+引用+围栏+裸 UI+行内代码', () => {
+  const md = [
+    '开头 {{badge:success:正文}}。',
+    '',
+    '- 列表项 {{icon:check}}',
+    '- 第二项',
+    '',
+    '> 引用里提到 <ui> 但不是行首。',
+    '',
+    '```iui',
+    '<ui title="围栏" fallback="f"><text>hi</text></ui>',
+    '```',
+    '',
+    '<ui title="裸" fallback="f"><metric label="a" value="1"/></ui>',
+    '',
+    '结尾 `{{code:示例}}` 行内代码。',
+  ].join('\n')
+  const parts = splitTrustedMarkdown(md)
+  assert.deepEqual(parts.map((part) => part.kind), ['text', 'inline', 'text', 'inline', 'text', 'block', 'text', 'block', 'text'])
+  assert.equal(parts[0].text, '开头 ')
+  assert.deepEqual(parts[1].node, { type: 'badge', props: { tone: 'success', text: '正文' } })
+  assert.equal(parts[3].node.type, 'icon')
+  assert.equal(parts[2].text, '。\n\n- 列表项 ')
+  assert.match(parts[4].text, /\n- 第二项\n/u)
+  assert.match(parts[4].text, /> 引用里提到 <ui> 但不是行首。/u)
+  assert.match(parts[5].raw, /<ui title="围栏"/u)
+  assert.equal(parts[7].lang, 'ml-bare')
+  assert.match(parts[7].raw, /^<ui title="裸"/u)
+  assert.match(parts[8].text, /结尾 `\{\{code:示例\}\}` 行内代码。/u)
+  assert.equal(parts.filter((part) => part.kind === 'inline' && part.node.type === 'code').length, 0,
+    '行内代码 span 里的 {{code:...}} 不切分')
+
+  const blocks = splitTrustedBlocks(md)
+  assert.deepEqual(blocks.map((part) => part.kind), ['text', 'block', 'text', 'block', 'text'])
+  const text = blocks.filter((part) => part.kind === 'text').map((part) => part.text).join('')
+  assert.match(text, /- 列表项 \{\{icon:check\}\}/u, '列表 marker 与字面量 token 都保留')
+  assert.match(text, /> 引用里提到 <ui> 但不是行首。/u, '引用 marker 与正文保留')
+  assert.match(text, /结尾 `\{\{code:示例\}\}` 行内代码。/u)
+})
+
+test('MIO-56 列表/引用容器：marker 与缩进保持原样，行内 token 照常切分（不被误判为代码）', () => {
+  const md = '- 一级 {{badge:neutral:一}}\n  - 二级 {{badge:neutral:二}}\n\n> 引用 {{icon:check}}\n> 第二行\n'
+  const parts = splitTrustedMarkdown(md)
+  assert.equal(parts.filter((part) => part.kind === 'inline').length, 3)
+  const text = parts.filter((part) => part.kind === 'text').map((part) => part.text).join('')
+  assert.ok(text.includes('- 一级 '))
+  assert.ok(text.includes('  - 二级 '))
+  assert.ok(text.includes('> 引用 '))
+  assert.ok(text.includes('> 第二行'))
+})
+
+test('MIO-56 splitTrustedBlocks：代码区域原样、行内 token 保持字面量', () => {
+  const md = '普通 {{badge:success:正文}}\n\n    {{icon:check}}\n\n`{{code:x}}`\n\n```js\n{{badge:success:code}}\n```'
+  assert.deepEqual(splitTrustedBlocks(md), [{ kind: 'text', text: md }])
+})
+
+test('MIO-56 未闭合围栏：后续 token 与 <ui> 全部保持原文（回归）', () => {
+  const md = '```js\n<ui title="a"></ui>\n{{badge:success:x}}'
+  assert.deepEqual(splitTrustedMarkdown(md), [{ kind: 'text', text: md }])
+  assert.equal(hasTrustedMarkup(md), false)
+})
+
+test('MIO-56 流式：缩进的 ```iui 不算围栏，不触发流式切分', () => {
+  const source = '正文\n\n    ```iui\n\t<ui title="缩进示例">'
+  assert.deepEqual(splitStreamingFence(source), { pre: source, live: '', hasOpen: false })
+  assert.deepEqual(splitTrustedMarkdown(source), [{ kind: 'text', text: source }])
+  assert.equal(hasTrustedMarkup(source), false)
+})
+
+test('MIO-56 标题/分隔线后紧跟的缩进代码同样受保护', () => {
+  const heading = '## 示例\n    <ui title="标题后代码"></ui>\n    {{badge:success:标题后}}\n'
+  assert.deepEqual(splitTrustedMarkdown(heading), [{ kind: 'text', text: heading }])
+  assert.equal(hasTrustedMarkup(heading), false)
+
+  const rule = '说明\n\n---\n    <ui title="分隔线后代码"></ui>\n    {{icon:check}}\n'
+  assert.deepEqual(splitTrustedMarkdown(rule), [{ kind: 'text', text: rule }])
+
+  // 普通段落行之后的 4 空格是段落续行（缩进代码不能打断段落），保持既有裸 UI 兜底行为
+  const loose = '段落行\n    <ui title="续行" fallback="f"><text>x</text></ui>'
+  const parts = splitTrustedMarkdown(loose)
+  assert.equal(parts.some((part) => part.kind === 'block' && part.lang === 'ml-bare'), true)
+})

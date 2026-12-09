@@ -534,6 +534,20 @@
       )
     }
 
+    /**
+     * MIO-60：metric.delta 不再按符号猜好坏（负值未必坏、正值未必好）。
+     * 颜色只跟随 metric.tone 的显式业务语义；没有 tone 时保持中性色。
+     * 同时给读屏一句语义文本，避免颜色成为唯一通道。
+     */
+    const DELTA_TONE_TEXT = {
+      neutral: '中性',
+      success: '良好',
+      warning: '需注意',
+      danger: '异常',
+      info: '提示',
+      accent: '提示',
+    }
+
     /** 图表可访问摘要：读屏用户拿到的应是数据本身，而不只是"一张图"。 */
     function chartSummary(rows, kind, xUnit, yUnit) {
       const kindName = { bar: '柱状图', line: '折线图', donut: '占比图' }[kind] ?? '图表'
@@ -547,6 +561,49 @@
     function formatChartValue(value) {
       const magnitude = Math.abs(value)
       return magnitude > 0 && (magnitude < 0.01 || magnitude >= 1e9) ? value.toExponential(2) : chartNumber.format(value)
+    }
+
+    /**
+     * MIO-61 溢出回归：chartMatrix 允许任意有限数，两个 1e308 直接相加会溢出成 Infinity。
+     * 与折线图 prepareLineChart 一致，先按 |最大值| 归一化再比较/求和；归一化后的值落在
+     * [-1,1]，最多 60 项，min/max/span/total 不会变成 Infinity/NaN。
+     */
+    function chartMagnitude(values) {
+      return Math.max(0, ...values.map((value) => Math.abs(value))) || 1
+    }
+
+    function chartUnitHeader(base, unit) {
+      return unit === undefined || unit === null || unit === '' ? base : `${base}（${unit}）`
+    }
+
+    /** phase2：与图形同源的按需数据表。默认收起；展开后是有 caption 的语义 <table>。 */
+    function chartDataTable(caption, columns, rows) {
+      return h(
+        'details',
+        { 'data-iui-chart-details': '1', style: { width: '100%', fontSize: 11, color: C.muted } },
+        h('summary', { 'data-iui-chart-data-toggle': '1', style: { cursor: 'pointer', lineHeight: '18px' } }, '查看数据'),
+        h(
+          'table',
+          {
+            'data-iui-chart-data': '1',
+            'aria-label': caption,
+            style: { width: '100%', borderCollapse: 'collapse', marginBlockStart: 4, fontVariantNumeric: 'tabular-nums' },
+          },
+          h('caption', { style: { textAlign: 'start', paddingBlockEnd: 3, color: C.muted } }, caption),
+          h('thead', null, h('tr', null, ...columns.map((column, columnIndex) => h('th', {
+            key: `col-${columnIndex}`,
+            scope: 'col',
+            style: { textAlign: 'start', fontWeight: 600, padding: '2px 8px 2px 0', borderBlockEnd: `1px solid ${C.border}`, whiteSpace: 'nowrap' },
+          }, column)))),
+          h('tbody', null, ...rows.map((row, rowIndex) => h('tr', {
+            key: `row-${rowIndex}`,
+            'data-iui-chart-data-row': String(rowIndex),
+          }, ...row.map((cell, cellIndex) => h('td', {
+            key: `cell-${cellIndex}`,
+            style: { padding: '2px 8px 2px 0', color: C.text },
+          }, String(cell)))))),
+        ),
+      )
     }
 
     function prepareIntervalChart(series, domain) {
@@ -625,6 +682,13 @@
       controls(),
       renderChartTimeMarks(marks, cursor, xUnit, seek, timeOptions.streaming),
       h('div', { 'data-iui-interval-detail': '1', className: 'miopiik-interval-detail', role: 'status' }, detail),
+      chartDataTable(
+        `区间图数据${xUnit === '' ? '' : `（${xUnit}）`}`,
+        ['泳道', '区间', '开始', '结束'],
+        lanes.flatMap(({ label: laneLabel, tracks }) => tracks.flatMap(({ marks: laneMarks }) => laneMarks.map((mark) => [
+          laneLabel, mark.label, `${mark.start}${xUnit}`, `${mark.end}${xUnit}`,
+        ]))),
+      ),
       source === '' ? null : h('div', { className: 'miopiik-chart-source' }, `来源：${source}`),
       )
     }
@@ -979,6 +1043,14 @@
       ),
       active ? h('span', { className: 'miopiik-trace-value', 'data-iui-trace-value': trace.label, 'aria-label': readings[index] === null ? '无数据' : undefined }, readings[index] === null ? '—' : formatChartValue(readings[index])) : null,
       ))) : null
+      // 数据表逐点保留原数值与单位，图上的短标签可以舍入。
+      const chartX = (x) => `${x}${xUnit}`
+      const chartY = (value) => `${value}${yUnit}`
+      const dataCaption = multiple ? `折线图数据（${traces.map((trace) => trace.label).join('、')}）` : '折线图数据'
+      const dataColumns = multiple ? ['系列', '横轴', '数值'] : ['横轴', '数值']
+      const dataRows = multiple
+        ? traces.flatMap((trace) => trace.rows.map(([x, value]) => [trace.label, chartX(x), chartY(value)]))
+        : rows.map(([x, value]) => [chartX(x), chartY(value)])
       const readout = multiple ? undefined : readingText(readings[0] ?? null)
       const description = !active ? '图表未覆盖此时刻' : multiple
         ? traces.map((trace, index) => `${trace.label} ${readings[index] === null ? '无数据' : readingText(readings[index])}`).join('，')
@@ -988,26 +1060,71 @@
         controls({ readout, readoutValue: readings[0], description }),
         renderChartTimeMarks(marks, cursor, xUnit, seek, timeOptions.streaming),
         legend,
+        chartDataTable(dataCaption, dataColumns, dataRows),
       )
     }
 
     function renderChart(rows, kind, label, options) {
       if (kind === 'line') return h(IuiLineChart, { rows, label, ...options })
       const values = rows.map((row) => row[1])
-      const max = Math.max(1, ...values)
       const labels = rows.map((row) => row[0])
       if (kind === 'donut') {
         const size = 124
         const radius = 42
         const thickness = 16
-        const total = values.reduce((sum, value) => sum + value, 0) || 1
+        // 归一化后再求和：两个 1e308 的原始总和是 Infinity，缩放后的总和是 2（各占 50%）。
+        const magnitude = chartMagnitude(values)
+        const scaled = values.map((value) => value / magnitude)
+        const scaledTotal = scaled.reduce((sum, value) => sum + value, 0)
+        const rawTotal = values.reduce((sum, value) => sum + value, 0)
+        const overflow = !Number.isFinite(rawTotal)
+        const reportedTotal = overflow ? scaledTotal : rawTotal
+        const shareOf = (index) => Math.round((scaled[index] / scaledTotal) * 1000) / 10
+        const palette = [C.brand, C.success, C.warn, C.idle, C.error]
+        const legendRow = (index, invalid) => {
+          const value = values[index]
+          return h(
+            'div',
+            {
+              key: `legend-${index}`,
+              role: invalid ? 'listitem' : undefined,
+              'data-iui-legend-row': String(index),
+              'data-iui-legend-value': String(value),
+              style: { display: 'flex', alignItems: 'center', gap: 6 },
+            },
+            h('span', { style: { width: 8, height: 8, borderRadius: 2, background: invalid ? C.muted : palette[index % palette.length], flex: 'none' } }),
+            h('span', { style: { color: C.text } }, labels[index]),
+            h('span', { title: String(value), style: { color: C.muted } }, formatChartValue(value)),
+            invalid ? null : h('span', { 'data-iui-share': shareOf(index).toFixed(1), style: { color: C.muted } }, `${shareOf(index).toFixed(1)}%`),
+          )
+        }
+        // MIO-61：负值或合计为零时占比没有意义——不画环、不给假百分比，但每个原始数字仍可见。
+        const invalidReason = values.some((value) => value < 0) ? 'negative' : scaledTotal <= 0 ? 'zero-total' : null
+        if (invalidReason !== null) {
+          const notice = invalidReason === 'negative'
+            ? '占比不可用：数据含负值，无法按占比呈现。以下保留原始数值。'
+            : '占比不可用：合计为 0，无法按占比呈现。以下保留原始数值。'
+          return h(
+            'div',
+            {
+              'data-iui-chart-invalid': invalidReason,
+              role: 'status',
+              style: { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, minWidth: 0 },
+            },
+            h('div', { 'data-iui-chart-invalid-notice': invalidReason, style: { color: C.muted, lineHeight: '16px' } }, notice),
+            h('div', { role: 'list', 'aria-label': '原始数值', style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              ...labels.map((_, index) => legendRow(index, true))),
+            // 无效占比的数据表只保留原始数值，没有造出来的占比列。
+            chartDataTable(`占比图数据（${invalidReason === 'negative' ? '含负值' : '合计为零'}，仅原始数值）`, ['类别', '数值'], rows),
+          )
+        }
         const circumference = 2 * Math.PI * radius
         let offset = 0
-        const palette = [C.brand, C.success, C.warn, C.idle, C.error]
-        const arcs = values.map((value, index) => {
-          const length = (value / total) * circumference
+        const arcs = scaled.map((value, index) => {
+          const length = (value / scaledTotal) * circumference
           const arc = h('circle', {
             key: `arc-${index}`,
+            'data-iui-arc': String(index),
             cx: size / 2,
             cy: size / 2,
             r: radius,
@@ -1024,47 +1141,85 @@
         })
         return h(
           'div',
-          { style: { display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' } },
-          h('div', { style: { width: size, flex: 'none' } }, svgCanvas(size, size, arcs, label)),
+          {
+            'data-iui-chart-total': String(reportedTotal),
+            'data-iui-chart-magnitude': String(magnitude),
+            'data-iui-chart-total-overflow': overflow ? '1' : undefined,
+            style: { display: 'flex', flexDirection: 'column', gap: 8, width: '100%' },
+          },
           h(
             'div',
-            { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 } },
-            ...labels.map((label, index) =>
-              h(
-                'div',
-                { key: index, style: { display: 'flex', alignItems: 'center', gap: 6 } },
-                h('span', { style: { width: 8, height: 8, borderRadius: 2, background: palette[index % palette.length], flex: 'none' } }),
-                h('span', { style: { color: C.text } }, label),
-                h('span', { title: String(values[index]), style: { color: C.muted } }, formatChartValue(values[index])),
-              ),
+            { style: { display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' } },
+            h('div', { 'data-iui-chart-donut': '1', style: { width: size, flex: 'none' } }, svgCanvas(size, size, arcs, label)),
+            h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 } },
+              ...labels.map((_, index) => legendRow(index, false)),
             ),
           ),
+          chartDataTable('占比图数据', ['类别', '数值', '占比'], rows.map(([itemLabel, value], index) => [itemLabel, value, `${shareOf(index).toFixed(1)}%`])),
         )
       }
+      // MIO-61：真实零基线。正值从基线向上生长，负值向下悬挂；全零/全负不再被压成假的 2px 正向柱。
+      // 溢出回归：与折线图一致，先按 |最大值| 归一化，再求 min/max/span/零线位置与柱高。
       const chartHeight = 96
-      const axis = h(
+      const magnitude = chartMagnitude(values)
+      const scaled = values.map((value) => value / magnitude)
+      const min = Math.min(0, ...scaled)
+      const max = Math.max(0, ...scaled)
+      const span = max - min
+      const zeroTop = span === 0 ? chartHeight : (max / span) * chartHeight
+      const barLength = (value) => span === 0 ? 0 : (Math.abs(value) / span) * chartHeight
+      const barSign = (value) => value > 0 ? 'positive' : value < 0 ? 'negative' : 'zero'
+      const padTop = scaled.some((value) => value > 0) ? 16 : 4
+      const padBottom = scaled.some((value) => value < 0) ? 16 : 4
+      const plot = h(
         'div',
-        { key: 'plot', style: { display: 'flex', alignItems: 'flex-end', gap: 10, height: chartHeight, borderBottom: `1px solid ${C.border}` } },
-        ...rows.map((row, index) =>
-          h(
+        { key: 'plot', 'data-iui-chart-plot': '1', style: { position: 'relative', height: chartHeight, display: 'flex', alignItems: 'stretch', gap: 10 } },
+        h('div', {
+          key: 'zero',
+          'data-iui-chart-zero': '1',
+          'aria-hidden': true,
+          style: { position: 'absolute', left: 0, right: 0, top: zeroTop, height: 1, background: C.border },
+        }),
+        ...rows.map((row, index) => {
+          const value = values[index]
+          const sign = barSign(value)
+          const length = barLength(scaled[index])
+          const barStyle = sign === 'positive'
+            ? { bottom: chartHeight - zeroTop, height: length, borderRadius: '3px 3px 0 0' }
+            : sign === 'negative'
+              ? { top: zeroTop, height: length, borderRadius: '0 0 3px 3px' }
+              : { bottom: chartHeight - zeroTop, height: 0, borderRadius: 0 }
+          const labelStyle = sign === 'positive'
+            ? { bottom: chartHeight - zeroTop + length + 2 }
+            : sign === 'negative'
+              ? { top: zeroTop + length + 2 }
+              : { bottom: chartHeight - zeroTop + 2 }
+          return h(
             'div',
-            { key: `bar-${index}`, style: { flex: '1 1 0', minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 3 } },
-            h('div', { title: String(values[index]), style: { fontSize: 10, color: C.text, lineHeight: '12px', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, formatChartValue(values[index])),
+            {
+              key: `bar-${index}`,
+              'data-iui-bar': String(index),
+              'data-iui-bar-sign': sign,
+              'data-iui-bar-value': String(value),
+              style: { flex: '1 1 0', minWidth: 0, height: '100%', position: 'relative' },
+            },
             h('div', {
-              style: {
-                width: '100%',
-                maxWidth: 52,
-                height: Math.max(2, Math.round((values[index] / max) * (chartHeight - 18))),
-                background: C.brand,
-                borderRadius: '3px 3px 0 0',
-              },
+              'data-iui-bar-label': sign,
+              title: String(value),
+              style: { position: 'absolute', left: 0, right: 0, textAlign: 'center', fontSize: 10, color: C.text, lineHeight: '12px', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', ...labelStyle },
+            }, formatChartValue(value)),
+            h('div', {
+              'data-iui-bar-fill': sign,
+              style: { position: 'absolute', left: 0, right: 0, margin: '0 auto', width: '100%', maxWidth: 52, background: C.brand, ...barStyle },
             }),
-          ),
-        ),
+          )
+        }),
       )
       const labelsRow = h(
         'div',
-        { key: 'labels', style: { display: 'flex', gap: 10, marginTop: 5 } },
+        { key: 'labels', style: { display: 'flex', gap: 10, marginTop: 2 } },
         ...labels.map((label, index) =>
           h(
             'div',
@@ -1073,7 +1228,16 @@
           ),
         ),
       )
-      return h('div', { style: { display: 'flex', flexDirection: 'column', width: '100%' } }, axis, labelsRow)
+      return h(
+        'div',
+        {
+          'data-iui-chart-bars': '1',
+          'data-iui-chart-magnitude': String(magnitude),
+          style: { display: 'flex', flexDirection: 'column', width: '100%', paddingTop: padTop, paddingBottom: padBottom, gap: 6 },
+        },
+        h('div', { role: 'img', 'aria-label': label, style: { display: 'flex', flexDirection: 'column', width: '100%' } }, plot, labelsRow),
+        chartDataTable('柱状图数据', ['类别', chartUnitHeader('数值', options?.yUnit)], rows),
+      )
     }
 
     /** when/is 显隐判定：通用 node() 与 diagram 子树共用（diagram 单独处理子树，不能直接复用 node()）。 */
@@ -1350,30 +1514,161 @@
       return { state, errors }
     }
 
+    const IUI_FALLBACK_NOTICE = '这部分内容暂不可用。'
+    const IUI_LEGACY_FALLBACK_NOTICE = '这段旧版内容无法完整显示。'
+    const IUI_RAW_SUMMARY = '查看原始内容'
+    const IUI_RAW_COPY_LABEL = '复制原文'
+
     function renderIuiNotice(text, props = {}) {
       const available = typeof text === 'string' && text.trim() !== ''
       return h('div', {
         role: 'status',
         style: { color: available ? C.text : C.muted, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
         ...props,
-      }, available ? text.slice(0, IUI_AST.LIMITS.text) : '这部分内容暂不可用。')
+      }, available ? text.slice(0, IUI_AST.LIMITS.text) : IUI_FALLBACK_NOTICE)
     }
 
     function diagnosticText(messages) {
       return JSON.stringify(messages.slice(0, 8).map((message) => String(message).slice(0, 180)))
     }
 
-    function renderIuiFallback({ fallback, format, errors, degraded, streaming }) {
+    /**
+     * 唯一剪贴板通道：只在用户点击后写入，缺失/被拒统一返回 unsupported（不假报成功）。
+     * 集中一处是为了让 bundle 的剪贴板调用预算（round3 静态扫描）保持受控。
+     */
+    function copyTextToClipboard(text) {
+      let clipboard = null
+      try {
+        clipboard = typeof navigator === 'undefined' ? null : navigator.clipboard
+      } catch {
+        clipboard = null
+      }
+      if (clipboard === null || clipboard === undefined) return Promise.resolve('unsupported')
+      try {
+        return Promise.resolve(clipboard.writeText(String(text))).then(() => 'ok', () => 'unsupported')
+      } catch {
+        return Promise.resolve('unsupported')
+      }
+    }
+
+    /**
+     * 未配对的 UTF-16 代理项不是可渲染文本（Chromium 序列化含孤立代理项的文本节点会直接崩溃），
+     * 统一替换成 U+FFFD；逐字符替换保证长度不变，截断/统计仍按原文计算。
+     */
+    function sanitizeRawText(value) {
+      const text = String(value ?? '')
+      let out = ''
+      for (let index = 0; index < text.length; index += 1) {
+        const code = text.charCodeAt(index)
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = text.charCodeAt(index + 1)
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            out += text.slice(index, index + 2)
+            index += 1
+          } else out += '\uFFFD'
+        } else if (code >= 0xdc00 && code <= 0xdfff) out += '\uFFFD'
+        else out += text[index]
+      }
+      return out
+    }
+
+    /**
+     * 不可解析/不可映射内容的原文披露：默认收起，首次展开才挂载正文。
+     * 展开后呈现**完整**原文（不截断），只读纯文本 + 手动选择/一键复制；绝不执行、不二次解析。
+     * 首次展开前完整原文不进入 DOM，避免每条历史降级块都背着整篇内容。
+     */
+    function IuiRawSource({ source }) {
+      const text = typeof source === 'string' ? source : ''
+      // 浏览器边界：未配对代理项一旦进入 DOM 文本节点，Chromium 序列化会 SIGILL；
+      // 因此展示与复制的原文都用同一份 U+FFFD 净化结果（成对代理项/emoji 原样保留）。
+      const display = sanitizeRawText(text)
+      const [expanded, setExpanded] = React.useState(false)
+      const [copyState, setCopyState] = React.useState('')
+      const open = expanded === true
+      const copySource = () => {
+        copyTextToClipboard(display).then((state) => setCopyState(state))
+      }
+      return h('details', {
+        key: 'raw',
+        'data-iui-raw': '1',
+        'data-iui-raw-expanded': open ? '1' : undefined,
+        open: open ? true : undefined,
+        // 浏览器原生 toggle（点击 summary 或程序化 open）→ 首次展开时挂载完整原文。
+        onToggle: () => setExpanded(true),
+        style: { marginTop: 6, fontSize: '0.8125em', color: C.muted, lineHeight: '1.5' },
+      },
+        h('summary', { style: { cursor: 'pointer', color: C.muted } }, IUI_RAW_SUMMARY),
+        open
+          ? h('div', { key: 'raw-body', style: { marginTop: 6 } },
+            h('div', { key: 'raw-hint', 'data-iui-raw-hint': '1', style: { marginBottom: 4 } }, `完整原始内容（共 ${display.length} 个字符）`),
+            h('button', {
+              key: 'raw-copy',
+              type: 'button',
+              'data-iui-raw-copy': '1',
+              onClick: copySource,
+              style: {
+                marginBottom: 6, cursor: 'pointer', font: 'inherit', fontSize: '0.95em',
+                color: C.text, background: 'rgba(127,127,127,0.14)',
+                border: `1px solid ${C.border}`, borderRadius: 4, padding: '2px 8px',
+              },
+            }, IUI_RAW_COPY_LABEL),
+            copyState === ''
+              ? null
+              : h('span', {
+                key: 'raw-copy-status',
+                'data-iui-raw-copy-status': copyState,
+                'aria-live': 'polite',
+                style: { marginLeft: 8, color: copyState === 'ok' ? C.success : C.muted },
+              }, copyState === 'ok' ? '已复制' : '当前环境不支持自动复制，请手动选择原文'),
+            h('pre', {
+              key: 'raw-pre',
+              'data-iui-raw-text': '1',
+              style: {
+                margin: '6px 0 0', padding: 8, maxHeight: 240, overflow: 'auto',
+                whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word',
+                background: 'rgba(127,127,127,0.10)', border: `1px solid ${C.border}`,
+                borderRadius: 6, fontFamily: 'ui-monospace, monospace', fontSize: '0.95em', color: C.text,
+              },
+            }, display),
+          )
+          : null,
+      )
+    }
+
+    /** 没有原文（空围栏）时不挂披露节点。 */
+    function rawSourceNode(source) {
+      return typeof source === 'string' && source !== '' ? h(IuiRawSource, { key: 'raw', source }) : null
+    }
+
+    function renderIuiFallback({ fallback, format, errors, degraded, streaming, source }) {
       const diagnostics = [...(errors ?? []), ...(degraded ?? [])]
+      const kind = format ?? 'ml'
+      const rawSummary = typeof fallback === 'string' && fallback.trim() !== '' ? fallback : ''
+      // 摘要同样走浏览器边界净化：坏字符串不能把渲染进程带走。
+      const summary = rawSummary === '' ? '' : sanitizeRawText(rawSummary)
       const props = {
         'data-iui-output': 'invalid',
-        'data-iui-format': format ?? 'ml',
+        'data-iui-format': kind,
         'data-iui-degraded': String(diagnostics.length),
         'data-iui-diagnostics': diagnosticText(diagnostics),
         'data-iui-streaming': streaming ? '1' : undefined,
       }
-      if (streaming && (typeof fallback !== 'string' || fallback.trim() === '')) return h('span', { ...props, hidden: true })
-      return renderIuiNotice(fallback, props)
+      // 流式阶段保持原行为：没有可信兜底文本就不占版面，也不暴露未定型原文。
+      if (streaming) {
+        if (summary === '') return h('span', { ...props, hidden: true })
+        return renderIuiNotice(summary, { ...props, 'data-iui-summary': '1' })
+      }
+      // 旧 spec 的 fallback 字段不进入读者视图：只给固定中性提示，原文留在可展开披露里。
+      const notice = summary !== '' ? summary : kind === 'legacy' ? IUI_LEGACY_FALLBACK_NOTICE : IUI_FALLBACK_NOTICE
+      return h('div', props, [
+        h('div', {
+          key: 'notice',
+          role: 'status',
+          'data-iui-summary': '1',
+          style: { color: summary !== '' ? C.text : C.muted, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
+        }, notice.slice(0, IUI_AST.LIMITS.text)),
+        rawSourceNode(source),
+      ])
     }
 
     function isComputationOnly(item) {
@@ -1399,8 +1694,65 @@
       return { checked, sampleKey, density, adaptive, computationOnly }
     }
 
+    /**
+     * 数据表的横向滚动容器：真实测量 scrollWidth 后才显示提示与边缘阴影，
+     * tabindex=0 让键盘方向键可以直接滚动；未溢出时不留可见提示。
+     */
+    function IuiTableScroll({ label, wrapper, children }) {
+      const viewportRef = React.useRef(null)
+      const hintId = React.useId()
+      const [overflowing, setOverflowing] = React.useState(false)
+      // 无 deps：夹具重渲染或容器尺寸变化时重新观察（setState 只在真假变化时触发，不会循环）。
+      React.useEffect(() => {
+        const node = viewportRef.current
+        if (node === null) return undefined
+        const measure = () => {
+          const next = node.scrollWidth > node.clientWidth + 1
+          setOverflowing((prev) => (prev === next ? prev : next))
+        }
+        measure()
+        if (typeof ResizeObserver !== 'function') return undefined
+        const observer = new ResizeObserver(measure)
+        observer.observe(node)
+        const table = node.querySelector('table')
+        if (table !== null) observer.observe(table)
+        return () => observer.disconnect()
+      })
+      const scrollByKey = (event) => {
+        const node = event.currentTarget
+        if (node === null || node === undefined || node.scrollWidth <= node.clientWidth + 1) return
+        const step = Math.max(40, Math.round(node.clientWidth * 0.6))
+        const key = event.key
+        if (key !== 'ArrowRight' && key !== 'ArrowLeft' && key !== 'Home' && key !== 'End') return
+        event.preventDefault()
+        if (key === 'ArrowRight') node.scrollLeft = Math.min(node.scrollWidth, node.scrollLeft + step)
+        else if (key === 'ArrowLeft') node.scrollLeft = Math.max(0, node.scrollLeft - step)
+        else if (key === 'Home') node.scrollLeft = 0
+        else node.scrollLeft = node.scrollWidth
+      }
+      const wrapperClassName = wrapper?.className === undefined || wrapper.className === ''
+        ? 'miopiik-table-scroll'
+        : `miopiik-table-scroll ${wrapper.className}`
+      return h(
+        'div',
+        {
+          ...(wrapper ?? {}),
+          ref: viewportRef,
+          className: overflowing ? `${wrapperClassName} miopiik-table-scroll-overflow` : wrapperClassName,
+          tabIndex: 0,
+          role: 'group',
+          'aria-label': label,
+          'aria-describedby': overflowing ? hintId : undefined,
+          'data-iui-table-overflow': overflowing ? '1' : undefined,
+          onKeyDown: scrollByKey,
+        },
+        ...children,
+        h('div', { id: hintId, className: 'miopiik-table-hint' }, '左右滑动或按方向键查看全部列'),
+      )
+    }
+
     function IuiSheet({ document, streaming }) {
-      const { format, degraded } = document
+      const { format, degraded, source } = document
       const { checked, sampleKey, density, adaptive, computationOnly } = React.useMemo(
         () => document.prepared ?? prepareIuiDocument(document.doc, streaming),
         [document, streaming],
@@ -1424,10 +1776,10 @@
         [checked, computationOnly, state],
       )
       const parserDiagnostics = Array.isArray(degraded) ? degraded : []
-      if (!checked.ok) return renderIuiFallback({ ...checked, format, degraded: parserDiagnostics, streaming })
+      if (!checked.ok) return renderIuiFallback({ ...checked, format, degraded: parserDiagnostics, streaming, source })
       if (computationOnly) return renderIuiFallback({
         fallback: streaming ? '' : checked.ast.fallback,
-        format, errors: ['片段只有派生状态，未提供可呈现内容'], degraded: parserDiagnostics, streaming,
+        format, errors: ['片段只有派生状态，未提供可呈现内容'], degraded: parserDiagnostics, streaming, source,
       })
       const degradation = [...parserDiagnostics, ...checked.diagnostics]
       const degradedCount = parserDiagnostics.length + checked.degraded
@@ -1474,6 +1826,8 @@
           return next
         })
       }
+      // 当前栅格容器的声明列数：跨列卡片据此收敛，折叠后不得产生隐式列。
+      let gridColumnCount = null
       // 语义权重在 node() 出口统一落属性/视觉，分支内部不重复处理。
       const node = (item, key) => (item === null || item === undefined ? null : applyWeight(nodeRaw(item, key), weightOf(item.props)))
       const nodeRaw = (item, key) => {
@@ -1509,6 +1863,8 @@
           const displayedUnit = textOf(unit)
           const narrative = adaptive && typeof value === 'string' && !/^[+-]?\d[\d,.]*(?::\d\d?){0,2}%?$/u.test(value.trim())
           const delta = resolveReadout(item, 'delta')
+          const deltaTone = props.tone === undefined || props.tone === 'neutral' ? 'neutral' : props.tone
+          const deltaColor = deltaTone === 'neutral' ? C.muted : TONE_COLORS[deltaTone][1]
           const described = resolveText(props.caption ?? props.note)
           return h(
             'div',
@@ -1519,7 +1875,11 @@
               unavailable || displayedUnit === '' ? null : h('span', { className: 'miopiik-metric-unit' }, displayedUnit),
             ),
             delta !== undefined && delta !== null && String(delta) !== ''
-              ? h('div', { 'data-iui-delta': String(delta), style: { fontSize: 11, color: String(delta).startsWith('-') ? '#d1242f' : '#2ea043' } }, String(delta))
+              ? h('div', { 'data-iui-delta-tone': deltaTone, style: { fontSize: 11 } },
+                h('span', { 'data-iui-delta': String(delta), style: { color: deltaColor } }, String(delta)),
+                // 颜色不是唯一通道：读屏顺序里紧跟一句语义，颜色只强化它。
+                h('span', { className: 'miopiik-sr', 'data-iui-delta-semantic': deltaTone }, `（${DELTA_TONE_TEXT[deltaTone]}）`),
+              )
               : null,
             textOf(described) === '' ? null : h('div', { style: { fontSize: 10, color: C.muted } }, textOf(described)),
           )
@@ -1752,13 +2112,19 @@
         if (item.type === 'card') {
           const title = resolveText(props.title)
           const subtitle = resolveText(props.subtitle)
-          const kids = item.children.map((child, index) => node(child, `${key}-${index}`))
           const span = Number(props.span ?? 1)
+          // 跨列数不写内联 grid-column（会压过容器查询），改为 data 属性 + CSS：
+          // 宽屏按声明跨列，窄容器下由 @container 统一铺满整行，绝不产生隐式列。
+          const declaredSpan = Number.isFinite(span) && span > 1
+            ? Math.max(2, Math.min(3, Math.round(span), gridColumnCount ?? 3))
+            : 1
+          const kids = item.children.map((child, index) => node(child, `${key}-${index}`))
           return h(
             'div',
             {
               key,
               'data-iui-container': 'card',
+              'data-iui-card-span': declaredSpan > 1 ? String(declaredSpan) : undefined,
               style: {
                 display: 'flex',
                 flexDirection: 'column',
@@ -1767,7 +2133,6 @@
                 borderRadius: 10,
                 padding: 12,
                 minWidth: 0,
-                gridColumn: Number.isFinite(span) && span > 1 ? `span ${Math.min(3, span)}` : undefined,
               },
             },
             title ? h('div', { style: { fontSize: 12, fontWeight: 600, color: C.text } }, textOf(title)) : null,
@@ -1776,22 +2141,33 @@
           )
         }
         if (item.type === 'grid') {
+          const declared = Number(props.columns)
+          const declaredColumns = Number.isFinite(declared) && declared > 1 ? Math.max(1, Math.min(6, Math.round(declared))) : 0
+          const rawGap = Number(props.gap ?? 10)
+          const gridGap = Number.isFinite(rawGap) ? rawGap : 10
+          // 列模板只由样式表决定：内联 gridTemplateColumns 会压过 CSS 折叠规则。
+          // 声明列数与间隙落到 CSS 变量（生产 React 走 setProperty；样式表另用 data 属性兜底）。
+          const previousColumns = gridColumnCount
+          gridColumnCount = declaredColumns > 0 ? declaredColumns : null
+          const kids = item.children.map((child, index) => node(child, `${key}-${index}`))
+          gridColumnCount = previousColumns
           return h(
             'div',
             {
               key,
               'data-iui-container': 'grid',
+              className: declaredColumns > 0 ? 'miopiik-grid' : 'miopiik-grid miopiik-grid-flow',
+              'data-iui-grid-cols': declaredColumns > 0 ? String(declaredColumns) : undefined,
+              'data-iui-grid-gap': declaredColumns > 0 ? `${gridGap}px` : undefined,
               style: {
-                display: 'grid',
-                // columns 2-6 落实为固定列；columns 缺省或 <=1 时保持自适应单列流
-                gridTemplateColumns: props.columns && Number(props.columns) > 1
-                  ? `repeat(${Math.round(Number(props.columns))}, minmax(0, 1fr))`
-                  : 'repeat(auto-fit, minmax(160px, 1fr))',
+                ...(declaredColumns > 0
+                  ? { '--iui-grid-cols': String(declaredColumns), '--iui-grid-gap': `${gridGap}px` }
+                  : {}),
                 alignItems: props.align === 'stretch' ? 'stretch' : undefined,
-                gap: Number(props.gap ?? 10),
+                gap: gridGap,
               },
             },
-            ...item.children.map((child, index) => node(child, `${key}-${index}`)),
+            ...kids,
           )
         }
         if (item.type === 'table') {
@@ -1838,58 +2214,83 @@
             captionValue ? String(captionValue) : '',
             query !== '' ? `已过滤 ${filtered.length}/${allRows.length} 行` : '',
           ].filter((part) => part !== '').join(' · ')
-          return h(
-            'div',
-            { key, className: 'miopiik-enter', 'data-iui-table': String(filtered.length), 'data-iui-table-filtered': query === '' ? undefined : '1', 'data-iui-table-cols': String(columns.length), style: { overflowX: 'auto', maxWidth: '100%' } },
-            h(
-              'table',
-              { 'aria-label': captionText === '' ? `数据表，${rows.length} 行 ${columns.length} 列` : captionText, style: { width: '100%', borderCollapse: 'collapse', fontSize: 12, color: C.text } },
-              positional ? null : h(
-                'thead',
-                null,
-                h(
-                  'tr',
-                  null,
-                  ...columns.map((column, index) =>
-                    h('th', { key: `h${index}`, scope: 'col', style: { textAlign: 'left', padding: '6px 8px', borderBottom: `1px solid ${C.border}`, color: C.muted, fontWeight: 500 } }, String(column)),
-                  ),
-                ),
-              ),
+          const tableNode = h(
+            'table',
+            // max-content + min-width:100%：内容放得下时仍铺满整行，放不下时保持真实列宽交给容器横向滚动。
+            { 'aria-label': captionText === '' ? `数据表，${rows.length} 行 ${columns.length} 列` : captionText, style: { width: 'max-content', minWidth: '100%', borderCollapse: 'collapse', fontSize: 12, color: C.text } },
+            positional ? null : h(
+              'thead',
+              null,
               h(
-                'tbody',
+                'tr',
                 null,
-                ...rows.map((row, rowIndex) =>
-                  h(
-                    'tr',
-                    { key: `r${rowIndex}` },
-                    ...columns.map((_, cellIndex) => {
-                      const rowLabel = positional && cellIndex === 0
-                      return h(rowLabel ? 'th' : 'td', { key: `c${cellIndex}`, scope: rowLabel ? 'row' : undefined, style: { padding: '6px 8px', borderBottom: `1px solid ${C.border}`, textAlign: rowLabel ? 'left' : undefined, fontWeight: rowLabel ? 500 : undefined } }, cellText(Array.isArray(row) ? row[cellIndex] : ''))
-                    }),
-                  ),
+                ...columns.map((column, index) =>
+                  h('th', { key: `h${index}`, scope: 'col', style: { textAlign: 'left', padding: '6px 8px', borderBottom: `1px solid ${C.border}`, color: C.muted, fontWeight: 500 } }, String(column)),
                 ),
               ),
             ),
-            query === ''
-              ? (captionText !== '' ? h('div', { style: { fontSize: 10, color: C.muted, paddingTop: 4 } }, captionText) : null)
-              // 过滤结果用 live region 播报，读屏用户能听到行数变化
-              : h('div', { role: 'status', 'aria-live': 'polite', style: { fontSize: 10, color: C.muted, paddingTop: 4 } }, captionText),
+            h(
+              'tbody',
+              null,
+              ...rows.map((row, rowIndex) =>
+                h(
+                  'tr',
+                  { key: `r${rowIndex}` },
+                  ...columns.map((_, cellIndex) => {
+                    const rowLabel = positional && cellIndex === 0
+                    return h(rowLabel ? 'th' : 'td', { key: `c${cellIndex}`, scope: rowLabel ? 'row' : undefined, style: { padding: '6px 8px', borderBottom: `1px solid ${C.border}`, textAlign: rowLabel ? 'left' : undefined, fontWeight: rowLabel ? 500 : undefined } }, cellText(Array.isArray(row) ? row[cellIndex] : ''))
+                  }),
+                ),
+              ),
+            ),
+          )
+          // 过滤结果用 live region 播报，读屏用户能听到行数变化
+          const tableFooter = query === ''
+            ? (captionText !== '' ? h('div', { style: { fontSize: 10, color: C.muted, paddingTop: 4 } }, captionText) : null)
+            : h('div', { role: 'status', 'aria-live': 'polite', style: { fontSize: 10, color: C.muted, paddingTop: 4 } }, captionText)
+          return h(
+            IuiTableScroll,
+            {
+              key,
+              label: '数据表',
+              wrapper: {
+                className: 'miopiik-enter',
+                'data-iui-table': String(filtered.length),
+                'data-iui-table-filtered': query === '' ? undefined : '1',
+                'data-iui-table-cols': String(columns.length),
+              },
+            },
+            tableNode,
+            tableFooter,
           )
         }
         if (item.type === 'row' || item.type === 'column') {
           const isRow = item.type === 'row'
           const isFlowRow = isRow && adaptive
           const isMetricColumn = !isRow && adaptive && item.children.length > 1 && item.children.every((child) => child.type === 'metric')
-          const style = { gap: Number(props.gap ?? DENSITY_STYLE[density].gap) }
+          const rawGap = Number(props.gap ?? DENSITY_STYLE[density].gap)
+          const rowGap = Number.isFinite(rawGap) ? rawGap : DENSITY_STYLE[density].gap
+          const isGridRow = isRow && !isFlowRow
+          const declaredRowColumns = isGridRow ? Math.max(1, item.children.length) : 0
+          const style = { gap: rowGap }
           if (isFlowRow) Object.assign(style, { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', minWidth: 0 })
-          else if (isRow) Object.assign(style, { display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, item.children.length)}, minmax(0, 1fr))` })
+          else if (isGridRow) Object.assign(style, {
+            display: 'grid',
+            ...(declaredRowColumns > 1
+              ? { '--iui-grid-cols': String(declaredRowColumns), '--iui-grid-gap': `${rowGap}px` }
+              : {}),
+          })
           else if (isMetricColumn) Object.assign(style, { display: 'flex', flexWrap: 'wrap', minWidth: 0 })
           else Object.assign(style, { display: 'flex', flexDirection: 'column' })
+          // 行子项同样计入当前栅格列数：行内跨列卡片折叠时不产生隐式列。
+          const previousColumns = gridColumnCount
+          gridColumnCount = declaredRowColumns > 1 ? declaredRowColumns : null
           let contents = item.children.map((child, index) => {
             const childKey = `${key}-${index}`
             const content = node(child, childKey)
             return isFlowRow && content !== null ? h('div', { key: childKey, style: flowItemStyle(child) }, content) : content
           })
+          gridColumnCount = previousColumns
           if (!isRow && adaptive && !isMetricColumn) {
             const groups = []
             for (let index = 0; index < item.children.length;) {
@@ -1914,11 +2315,15 @@
             }
             contents = groups
           }
-          return h(
-            'div',
-            { key, 'data-iui-container': item.type, className: isMetricColumn ? 'miopiik-metric-row' : undefined, style },
-            ...contents,
-          )
+          const containerProps = { key, 'data-iui-container': item.type, style }
+          if (isGridRow) {
+            containerProps.className = 'miopiik-grid miopiik-row-grid'
+            containerProps['data-iui-grid-cols'] = String(declaredRowColumns)
+            containerProps['data-iui-grid-gap'] = `${rowGap}px`
+          } else if (isMetricColumn) {
+            containerProps.className = 'miopiik-metric-row'
+          }
+          return h('div', containerProps, ...contents)
         }
         if (item.type === 'chart') {
           const series = resolveDataset(item, props.series)
@@ -1994,7 +2399,7 @@
         return true
       }
       if ((degradedCount > 0 || deriveErrors > 0) && !hasOutput(ast.root)) {
-        return renderIuiFallback({ fallback: ast.fallback, format, errors: degradation, degraded: deriveErrors > 0 ? [String(deriveErrors) + ' derive errors'] : [], streaming })
+        return renderIuiFallback({ fallback: ast.fallback, format, errors: degradation, degraded: deriveErrors > 0 ? [String(deriveErrors) + ' derive errors'] : [], streaming, source })
       }
       return h(
         'div',
@@ -2092,22 +2497,8 @@
           setStatus('unsupported')
           return
         }
-        let clipboard = null
-        try {
-          clipboard = typeof navigator === 'undefined' ? null : navigator.clipboard
-        } catch {
-          clipboard = null
-        }
         // 剪贴板缺失/写入被拒（权限/焦点）→ unsupported；不读剪贴板、无网络、不假报成功。
-        if (clipboard === null || clipboard === undefined || typeof clipboard.writeText !== 'function') {
-          setStatus('unsupported')
-          return
-        }
-        try {
-          Promise.resolve(clipboard.writeText(payload.text)).then(() => setStatus('ok'), () => setStatus('unsupported'))
-        } catch {
-          setStatus('unsupported')
-        }
+        copyTextToClipboard(payload.text).then((state) => setStatus(state))
       }
       const marked = status === 'ok' || status === 'unsupported' ? status : undefined
       const weightStyle = weight !== undefined ? WEIGHT_STYLE[weight] : undefined
@@ -2255,84 +2646,85 @@
       })
     }
 
-    /** 嫁接专用的纯 DOM 工厂：与 renderInlinePrimitive 同视觉，但产出 document 节点（ graft 后插入原生 Markdown 的 DOM）。 */
+    /** 行内样式映射来自 shared/inline-tokens.js（DOM 与 JSX 共用同一份）。 */
+    function applyInlineStyle(element, style) {
+      for (const [name, value] of Object.entries(style)) element.style[name] = value
+    }
+
+    /**
+     * 嫁接专用的纯 DOM 工厂：与 renderInlinePrimitive 共用同一份词法/映射，
+     * 结果作为 document 节点插入原生 Markdown 的 DOM。
+     */
     function renderInlineDom(kind, payload) {
       if (typeof document === 'undefined' || document === null || typeof document.createElement !== 'function') return null
-      if (kind === 'icon') {
-        const name = String(payload ?? '').trim()
+      const spec = INLINE_TOKENS.describeInlineToken(kind, payload)
+      if (spec === null) return null
+      if (spec.kind === 'icon') {
         const span = document.createElement('span')
-        span.setAttribute('data-iui-icon', name)
-        span.setAttribute('role', 'img')
-        span.setAttribute('aria-label', name)
-        span.style.margin = '0 2px'
-        span.textContent = { check: '✓', alert: '!', dot: '•', 'arrow-right': '→', spark: '✳', chart: '▤', layers: '▦', shield: '⛨', clock: '◷', inbox: '▣', info: 'ℹ' }[name] ?? '•'
+        for (const [name, value] of Object.entries(spec.attrs)) span.setAttribute(name, value)
+        applyInlineStyle(span, spec.style)
+        span.textContent = spec.text
         return span
       }
-      if (kind === 'code') {
+      if (spec.kind === 'code') {
         const code = document.createElement('code')
-        code.style.fontFamily = 'ui-monospace, monospace'
-        code.style.fontSize = '12px'
-        code.style.background = 'rgba(127,127,127,0.14)'
-        code.style.borderRadius = '4px'
-        code.style.padding = '0 4px'
-        code.textContent = String(payload ?? '')
+        applyInlineStyle(code, spec.style)
+        code.textContent = spec.text
         return code
       }
-      // badge: tone:文本；tone 省略时按 neutral（与 readInline 同语义）
-      const raw = String(payload ?? '').trim()
-      const match = /^(neutral|success|warning|danger):([\s\S]+)$/u.exec(raw)
-      const tone = match === null ? 'neutral' : match[1]
-      const label = match === null ? raw : match[2].trim()
-      const colors = TONE_COLORS[tone] ?? TONE_COLORS.neutral
+      // badge: tone:文本；tone 省略时按 neutral（历史 token 语义）
+      const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
       const badge = document.createElement('span')
-      badge.setAttribute('data-iui-badge', tone)
-      badge.style.display = 'inline-block'
-      badge.style.padding = '0 6px'
-      badge.style.borderRadius = '999px'
-      badge.style.fontSize = '11px'
-      badge.style.lineHeight = '18px'
-      badge.style.background = colors[0]
-      badge.style.color = colors[1]
-      badge.textContent = label
+      for (const [name, value] of Object.entries(spec.attrs)) badge.setAttribute(name, value)
+      applyInlineStyle(badge, spec.style)
+      badge.style.background = paint[0]
+      badge.style.color = paint[1]
+      badge.textContent = spec.text
       return badge
     }
 
     function renderInlinePrimitive(node) {
       const props = node?.props ?? {}
       if (node?.type === 'text') return h('span', null, String(props.text ?? ''))
-      if (node?.type === 'badge') {
-        const tone = TONE_COLORS[props.tone] ?? TONE_COLORS.neutral
-        return h('span', { 'data-iui-badge': String(props.tone ?? 'neutral'), style: { display: 'inline-block', padding: '0 6px', borderRadius: 999, fontSize: 11, lineHeight: '18px', background: tone[0], color: tone[1] } }, String(props.text ?? ''))
+      const spec = INLINE_TOKENS.describeInlineNode(node)
+      if (spec !== null) {
+        if (spec.kind === 'badge') {
+          const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
+          return h('span', { ...spec.attrs, style: { ...spec.style, background: paint[0], color: paint[1] } }, spec.text)
+        }
+        if (spec.kind === 'icon') return h('span', { ...spec.attrs, style: spec.style }, spec.text)
+        return h('code', { style: spec.style }, spec.text)
       }
-      if (node?.type === 'icon') return h('span', { 'data-iui-icon': String(props.name ?? ''), role: 'img', 'aria-label': String(props.label ?? props.name ?? '') }, { check: '✓', alert: '!', dot: '•', 'arrow-right': '→', spark: '✳', chart: '▤', layers: '▦', shield: '⛨', clock: '◷', inbox: '▣', info: 'ℹ' }[props.name] ?? '•')
-      if (node?.type === 'code') return h('code', { style: { fontFamily: 'ui-monospace, monospace', fontSize: 12, background: 'rgba(127,127,127,0.14)', borderRadius: 4, padding: '0 4px' } }, String(props.text ?? ''))
       if (node?.type === 'link') return h('a', { href: String(props.href ?? ''), target: '_blank', rel: 'noreferrer noopener', style: { color: C.brand, textDecoration: 'underline' } }, String(props.text ?? ''))
       if (node?.type === 'emphasis') return h(props.strong === false ? 'em' : 'strong', null, String(props.text ?? ''))
       return h('span', null, '')
     }
 
     function readIuiFence(text, streaming) {
-      if (text === '') return { ok: false, errors: ['空内容'], format: 'ml' }
+      // source 始终随结果带回：整块降级时用它做只读原文披露。
+      if (text === '') return { ok: false, errors: ['空内容'], format: 'ml', source: text }
       if (text.startsWith('{')) {
         let parsed = null
         try {
           parsed = JSON.parse(text)
         } catch {
-          return { ok: false, errors: ['不是合法 JSON'], format: 'json' }
+          return { ok: false, errors: ['不是合法 JSON'], format: 'json', source: text }
         }
-        if (parsed === null || typeof parsed !== 'object') return { ok: false, errors: ['AST 必须是对象'], format: 'json' }
+        if (parsed === null || typeof parsed !== 'object') return { ok: false, errors: ['AST 必须是对象'], format: 'json', source: text }
         // 历史消息：旧 ink-view 的七 Widget spec（{widget,...}）只读映射到新 AST
         if (typeof parsed.widget === 'string' && parsed.root === undefined) {
           const adopted = LEGACY_WIDGETS.adoptLegacySpec(parsed)
-          if (!adopted.ok) return { ok: false, errors: adopted.errors, format: 'legacy', degraded: [], fallback: adopted.fallback }
-          return { ok: true, doc: adopted.doc, format: 'legacy', degraded: [] }
+          // 旧 spec 的 fallback 字段不进入读者视图（见 README/MIGRATION 的信任边界）；
+          // 固定提示由 renderIuiFallback 按 format:'legacy' 给出，原文走可展开披露。
+          if (!adopted.ok) return { ok: false, errors: adopted.errors, format: 'legacy', degraded: [], source: text }
+          return { ok: true, doc: adopted.doc, format: 'legacy', degraded: [], source: text }
         }
-        return { ok: true, doc: parsed, format: 'json', degraded: [] }
+        return { ok: true, doc: parsed, format: 'json', degraded: [], source: text }
       }
       const parsed = MIOPIIK_ML.parseMiopiikMl(text, { streaming })
       return parsed.ok
-        ? { ok: true, doc: parsed.doc, format: 'ml', degraded: parsed.degraded }
-        : { ...parsed, format: 'ml' }
+        ? { ok: true, doc: parsed.doc, format: 'ml', degraded: parsed.degraded, source: text }
+        : { ...parsed, format: 'ml', source: text }
     }
 
     // Keep only recently replayed completed blocks. Open streams do not retain their prefixes.
@@ -2353,7 +2745,8 @@
       const parsed = readIuiFence(text, false)
       if (!parsed.ok || text.length > IUI_FENCE_MAX_CACHEABLE) return parsed
       const prepared = prepareIuiDocument(parsed.doc)
-      const document = { ok: true, format: parsed.format, degraded: parsed.degraded, prepared }
+      // source 与缓存键是同一个字符串引用，不额外复制、不撑大预算。
+      const document = { ok: true, format: parsed.format, degraded: parsed.degraded, prepared, source: parsed.source }
       if (!prepared.checked.ok) return document
       while (iuiFenceCache.size >= IUI_FENCE_CACHE_LIMIT || iuiFenceCacheChars + text.length > IUI_FENCE_CACHE_CHARS) {
         const oldest = iuiFenceCache.keys().next().value
@@ -2367,13 +2760,15 @@
 
     function renderIuiFence(raw, mode = 'complete') {
       const streaming = mode === 'live'
+      let text = ''
       try {
-        const text = String(raw ?? '').trim()
+        text = String(raw ?? '').trim()
         const document = mode === 'complete' ? readCompletedIuiFence(text) : readIuiFence(text, true)
         return document.ok
           ? h(MemoIuiSheet, { document, streaming })
           : renderIuiFallback({ ...document, streaming })
       } catch {
-        return renderIuiFallback({ errors: ['IUI parse failed'], streaming })
+        // 兜底异常也保留原文披露；text 可能尚未赋值，此时不挂披露节点。
+        return renderIuiFallback({ errors: ['IUI parse failed'], streaming, source: text })
       }
     }

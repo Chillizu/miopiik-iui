@@ -1076,7 +1076,8 @@ const MAIN_RUN = `
           if (invalid.length !== 2) return '降级表数量=' + invalid.length;
           if (!invalid.every((el) => el.getAttribute('role') === 'status')) return 'role 不是 status';
           if (!invalid.every((el) => el.textContent === '这部分内容暂不可用。')) return invalid.map((el) => el.textContent).join('|');
-          if (mot.querySelectorAll('table').length !== 1) return '非法绑定不应渲染 table: ' + mot.querySelectorAll('table').length;
+          // phase2 图表自带「查看数据」表格：这里只数业务表格，不计图表数据表。
+          if (mot.querySelectorAll('table:not([data-iui-chart-data])').length !== 1) return '非法绑定不应渲染 table: ' + mot.querySelectorAll('table:not([data-iui-chart-data])').length;
           return true;
         });
         // 11) R9：copy 载荷 JSON 超过 stateBytes → unsupported，且不写剪贴板
@@ -1908,15 +1909,23 @@ const MAIN_RUN = `
           return true;
         });
         check('readerFallback', () => {
-          if (r3.badMl.textContent !== '这张图展示流程关系' || r3.badJson.textContent !== '这部分内容暂不可用。' || r3.badRoot.textContent !== '替代结论') return '整块兜底没有呈现';
+          // 整块兜底 = 受信纯文本摘要（role=status）+ 默认收起的原文披露。
+          const summaryOf = (host) => {
+            const el = host.querySelector('[data-iui-output="invalid"] [role="status"]');
+            return el === null ? '' : el.textContent;
+          };
+          if (summaryOf(r3.badMl) !== '这张图展示流程关系' || summaryOf(r3.badJson) !== '这部分内容暂不可用。' || summaryOf(r3.badRoot) !== '替代结论') return '整块兜底没有呈现';
           for (const host of [r3.badMl, r3.badJson, r3.badRoot]) {
             const output = host.querySelector('[data-iui-output="invalid"]');
             if (!output || JSON.parse(output.getAttribute('data-iui-diagnostics')).length === 0) return '诊断未留在数据属性';
+            const raw = output.querySelector('[data-iui-raw="1"]');
+            if (raw === null) return '原创内容披露缺失';
+            if (raw.open || raw.querySelector('pre') !== null) return '原始内容应默认收起（懒挂载）';
           }
           const local = r3.recoverMl.textContent;
           for (const text of ['前一段', '参数当前不可调整', '后一段']) if (!local.includes(text)) return '局部兜底丢失 ' + text;
           if (local.includes('未知标签') || local.includes('$state.') || r3.recoverMl.querySelector('input')) return '无效控件或内部错误呈现给读者';
-          if (r3.noOutput.textContent !== '结果需要完整数据' || r3.noOutput.querySelector('input')) return '失败的计算暴露了无结果控件';
+          if (summaryOf(r3.noOutput) !== '结果需要完整数据' || r3.noOutput.querySelector('input')) return '失败的计算暴露了无结果控件';
           if (!live.textContent.includes('A') || live.textContent.includes('没有闭合') || live.textContent.includes('<ui')) return '流式阶段未保留完成的兄弟节点';
           return true;
         });
@@ -2071,11 +2080,16 @@ function motRun(source) {
   `
 }
 
+let dumpSequence = 0
 function dumpDom(html, name = 'dump') {
   mkdirSync(folder, {recursive:true})
-  const file = join(folder, 'iui-settings.html')
+  // node --test 并行跑多个浏览器测试文件：页面和 Chromium profile 都按进程+序号隔离，
+  // 否则别的测试会覆盖同一个 HTML，或抢占同一个 profile 锁。
+  const sequence = (dumpSequence += 1)
+  const file = join(folder, `iui-settings-${process.pid}-${sequence}.html`)
   writeFileSync(file, html)
-  const dump = execFileSync(visibleChromium, ['--headless=new','--no-sandbox','--disable-gpu','--hide-scrollbars','--user-data-dir='+join(folder,'settings-profile'),'--virtual-time-budget=4500','--dump-dom','file://'+file], {encoding:'utf8',timeout:60000,stdio:['ignore','pipe','ignore']})
+  const profile = join(folder, `settings-profile-${process.pid}-${sequence}`)
+  const dump = execFileSync(visibleChromium, ['--headless=new','--no-sandbox','--disable-gpu','--hide-scrollbars','--user-data-dir='+profile,'--virtual-time-budget=4500','--dump-dom','file://'+file], {encoding:'utf8',timeout:60000,stdio:['ignore','pipe','ignore']})
   writeFileSync(join(folder, 'last-' + name + '.html'), dump)
   return dump
 }

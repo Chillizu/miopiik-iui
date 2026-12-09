@@ -13,6 +13,10 @@ const CASES = [
   ['zone3-interactive', { blocks: ['paragraph', 'segmented', 'row', 'card', 'callout'] }],
   ['zone4-controls', { blocks: ['segmented', 'chart', 'steps', 'toggle', 'slider', 'progress', 'input', 'table'] }],
   ['zone5-diagram', { blocks: ['diagram', 'lane', 'node', 'edge'] }],
+  // MIO-60/61：指标语义与图表正负/无效占比边界。
+  ['zone6-chart-metric', { blocks: ['row', 'metric', 'grid', 'card', 'chart', 'segmented', 'toggle'] }],
+  // MIO-62：长标题、控件行、跨列卡片与长表头的窄屏折叠样本。
+  ['zone7-responsive', { blocks: ['row', 'metric', 'grid', 'card', 'chart', 'segmented', 'toggle', 'slider', 'input', 'table', 'progress'] }],
 ]
 
 for (const [name, expect] of CASES) {

@@ -1,0 +1,66 @@
+<ui title="展区七 · 窄屏响应式压力样本" fallback="长标题、长指标、控件行、四列栅格与四列表格在 360 / 420 / 1280 宽度下的折叠与滚动。">
+
+  <paragraph>
+    本样本只用于真实浏览器里的响应式验收：<emphasis>声明的列数在宽屏保留，窄屏折叠</emphasis>；
+    表格保留语义并在自己的容器里横向滚动，键盘方向键可以直接翻看被裁掉的列。
+  </paragraph>
+
+  <state name="mode" value='"compact"'/>
+  <state name="detail" value="true"/>
+  <state name="limit" value="60"/>
+  <state name="query" value='""'/>
+
+  <segmented label="视图密度" bind="$state.mode" options='[{"label":"紧凑","value":"compact"},{"label":"舒展","value":"comfortable"}]'/>
+  <toggle label="显示明细" bind="$state.detail"/>
+  <slider label="完成线" bind="$state.limit" min="0" max="100" step="5" unit="%"/>
+  <input bind="$state.query" placeholder="过滤阶段…"/>
+  <button label="复位完成线" action="reset" bind="$state.limit"/>
+
+  <divider label="长标签与长数值" />
+
+  <row gap="md" align="stretch">
+    <metric label="近 28 天活跃会话数（含匿名会话与回访会话的合并统计口径）" value="48,296,347" unit="次" caption="长标签与长数值都必须换行，而不是撑破容器" />
+    <metric label="平均首帧耗时" value="312 ms" caption="较上一周期" />
+    <metric label="本地交互占比" value="93.7%" caption="无需模型往返" tone="info" />
+    <metric label="解析失败率" value="0.04%" caption="近 7 日" tone="danger" />
+  </row>
+
+  <row gap="md" align="stretch">
+    <metric label="当前密度" value="$state.mode" />
+    <metric label="明细开关" value="$state.detail" />
+    <metric label="完成线" value="$state.limit" unit="%" />
+    <metric label="过滤词" value="$state.query" />
+  </row>
+
+  <grid columns="4" gap="md">
+    <card title="渲染量趋势与近三十日移动平均线的对比说明（长标题必须换行，不得撑破栅格）" subtitle="按日聚合，单位：万次">
+      <chart kind="bar" series='[["一",12],["二",18],["三",9],["四",15]]'/>
+    </card>
+    <card title="组件使用分布（按节点类型统计的虚构样本）" subtitle="按渲染节点计">
+      <progress label="paragraph" value="42" max="100" tone="info"/>
+      <progress label="card" value="24" max="100" tone="success"/>
+    </card>
+    <card title="主题与端型（深色 / 浅色 / 高对比度）" subtitle="采样 12,000 次渲染">
+      <progress label="深色主题" value="64" max="100" tone="info"/>
+    </card>
+    <card title="渠道明细：接入渠道与渲染成功率的跨两列说明" subtitle="span=2，窄屏时整行铺满" span="2">
+      <table caption="长表头与长单元格的四列表格" columns='["接入渠道（含客户端与宿主环境）","近 7 日会话数（虚构）","渲染成功率（按首帧统计）","状态与备注"]' rows='[["Web 客户端（桌面浏览器与平板浏览器共用同一份渲染管线）","28,410","99.96%","稳定：连续七日没有出现超过两次的解析降级"],["桌面客户端（Electron 宿主内嵌的流式渲染视图）","12,070","99.91%","稳定：滚动与键盘操作均已覆盖真实浏览器回归"],["移动端 WebView（受限于较窄的视口宽度与触摸输入）","6,180","98.72%","观察中：窄屏折叠逻辑与触摸目标尺寸仍在验证"],["嵌入式宿主（第三方应用内嵌的最小化渲染场景）","1,636","97.40%","实验中：仅保留文本与表格两种降级形态"]]' />
+    </card>
+    <card title="跨越两列的说明卡片，折叠时占满整行而不产生隐式列" subtitle="span=2" span="2">
+      <paragraph>窄屏下，网格从四列折叠到两列：<emphasis>跨列卡片保持整行宽度</emphasis>，页面不出现横向滚动。</paragraph>
+    </card>
+  </grid>
+
+  <divider label="表格滚动可发现性" />
+
+  <table caption="提交记录与逐条审核说明（长表头、长单元格）" columns='["提交与变更说明（含变更范围与影响面）","审核人（与复核人）","审核结论与后续动作","关联任务与验收状态"]' rows='[["把网格与行布局的内联列模板替换为可折叠的 CSS 栅格，并补齐窄屏与宽屏两类真实浏览器回归","界面组 / 无障碍组","通过：真实 Chromium 中 360、420、1280 三档宽度均无横向溢出","MIO-62 · 待复核"],["表格容器增加可聚焦滚动区、真实溢出测量与边缘阴影提示，键盘方向键可直接横向滚动","无障碍组 / 平台组","通过：焦点可见、方向键滚动量已记录，触摸滑动与滚轮行为未受影响","MIO-62 · 待复核"],["长标题、长指标标签与长单元格统一换行策略，避免任意长度的文本撑破外层容器","界面组","进行中：仍需补充非拉丁文字与数字串的组合样本","MIO-62 · 进行中"]]' />
+
+  <card title="控件行在窄屏必须换行且保持可点击" subtitle="分段 / 开关 / 滑杆 / 输入 / 按钮">
+    <row gap="sm">
+      <segmented label="范围" bind="$state.mode" options='[{"label":"近 7 天","value":"compact"},{"label":"近 30 天","value":"comfortable"}]'/>
+      <toggle label="明细" bind="$state.detail"/>
+      <button label="复位完成线" action="reset" bind="$state.limit"/>
+    </row>
+  </card>
+
+</ui>
