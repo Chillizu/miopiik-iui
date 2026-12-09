@@ -5675,15 +5675,7 @@ window.__ModuleLoader__.load({
           )
         }
         if (item.type === 'paragraph') {
-          const TONE = {
-            neutral: { bg: 'rgba(127,127,127,0.14)', fg: C.text },
-            success: { bg: 'rgba(46,160,67,0.16)', fg: '#2ea043' },
-            warning: { bg: 'rgba(210,153,34,0.18)', fg: '#b08800' },
-            danger: { bg: 'rgba(218,54,51,0.16)', fg: '#d1242f' },
-            info: { bg: 'rgba(65,118,230,0.16)', fg: C.brand },
-            accent: { bg: 'rgba(65,118,230,0.16)', fg: C.brand },
-          }
-          const ICON_GLYPH = { check: '✓', alert: '!', dot: '•', 'arrow-right': '→', spark: '✳', chart: '▤', layers: '▦', shield: '⛨', clock: '◷', inbox: '▣', info: 'ℹ' }
+          // badge/icon/code 的样式与字形统一来自 shared/inline-tokens.js，避免第二套映射。
           const inline = (child, index) => applyWeight(inlineRaw(child, index), weightOf(child?.props ?? {}))
           const inlineRaw = (child, index) => {
             const key2 = `${key}-${index}`
@@ -5696,14 +5688,22 @@ window.__ModuleLoader__.load({
             if (child.type === 'badge') {
               const text = resolveText(child.props.text)
               if (text === undefined) return fallbackNode(child.fallback, key2, 'span')
-              const tone = TONE[child.props.tone] ?? TONE.neutral
-              return h('span', { key: key2, 'data-iui-badge': String(child.props.tone ?? 'neutral'), style: { display: 'inline-block', padding: '0 6px', margin: '0 2px', borderRadius: 999, fontSize: 11, lineHeight: '18px', background: tone.bg, color: tone.fg } }, textOf(text))
+              const spec = INLINE_TOKENS.describeInlineNode({ type: 'badge', props: { ...child.props, text } })
+              const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
+              return h('span', { key: key2, ...spec.attrs, style: { ...spec.style, margin: '0 2px', background: paint[0], color: paint[1] } }, spec.text)
             }
             if (child.type === 'emphasis') return h(child.props.strong === false ? 'em' : 'strong', { key: key2 }, textOf(resolveText(child.props.text)))
-            if (child.type === 'code') return h('code', { key: key2, style: { fontFamily: 'ui-monospace, monospace', fontSize: 12, background: 'rgba(127,127,127,0.14)', borderRadius: 4, padding: '0 4px' } }, textOf(resolve(child.props.text)))
+            if (child.type === 'code') {
+              const spec = INLINE_TOKENS.describeInlineNode({ type: 'code', props: { text: resolve(child.props.text) } })
+              return h('code', { key: key2, style: spec.style }, spec.text)
+            }
             // href 不参与绑定解析：链接目标保持静态白名单，避免状态数据变成任意跳转目标。
             if (child.type === 'link') return h('a', { key: key2, href: String(child.props.href ?? ''), target: '_blank', rel: 'noreferrer noopener', style: { color: C.brand, textDecoration: 'underline' } }, textOf(resolveText(child.props.text)))
-            if (child.type === 'icon') return h('span', { key: key2, 'data-iui-icon': String(child.props.name ?? ''), role: 'img', 'aria-label': textOf(resolveText(child.props.label ?? child.props.name)), style: { margin: '0 2px' } }, ICON_GLYPH[child.props.name] ?? '•')
+            if (child.type === 'icon') {
+              const label = resolveText(child.props.label ?? child.props.name)
+              const spec = INLINE_TOKENS.describeInlineNode({ type: 'icon', props: { ...child.props, label: label ?? child.props.label ?? child.props.name } })
+              return h('span', { key: key2, ...spec.attrs, style: spec.style }, spec.text)
+            }
             return h('span', { key: key2 }, '')
           }
           return h(
