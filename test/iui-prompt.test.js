@@ -99,7 +99,7 @@ test('增强视觉默认关闭；开启后才注入完整语法与示例，关�
 })
 
 test('长示例独立成模块，全部可解析、零降级，且不回流到常驻章程', () => {
-  assert.equal(IUI_PROMPT_EXAMPLES.length, 3)
+  assert.equal(IUI_PROMPT_EXAMPLES.length, 5)
   for (const example of IUI_PROMPT_EXAMPLES) {
     assert.match(example, /\u0060{3}iui\n/u, '示例必须使用 iui 围栏')
     const parsed = parseMiopiikMl(stripFence(example))

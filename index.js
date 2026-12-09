@@ -12,9 +12,9 @@ export { IUI_PROMPT_EXAMPLES }
  */
 export const IUI_CHARTER = [
   '按用户原话答。Markdown 文字和嵌入图形共用一条阅读流；是否出现、放在哪个段落，由你按内容判断。用户只要一句话或纯文字时就用文字；明确要看图或亲手试时，给能回答问题的最小图形或组件。无需介绍格式，也不要为了画界面去查源码或调用工具。',
-  '位置、路径、变化或数量关系明显更容易看懂时，直接在相关段落给读者一块小界面，无需用户点名 IUI。一个关键状态可写「新版 {{badge:warning:待确认}}」；几项固定事实直接用小表；分类差异用柱图，趋势用折线，区间重叠用时间轴，空间结构用 drawing，流向用 diagram。正文讲结论与原因，组件负责读者需要看、比或试的部分。',
+  '位置、路径、变化或数量关系明显更容易看懂时，直接在相关段落给读者一块小界面，无需用户点名 IUI。一个关键状态可写「新版 {{badge:warning:待确认}}」；进度未知就照实写；几项固定事实直接用小表；分类差异用柱图，趋势用折线，区间重叠用时间轴，空间结构用 drawing，流向用 diagram。正文讲结论与原因，组件负责读者需要看、比或试的部分。',
   '条件改变后值得对照结果时，以一个控件切换图、读数和解释。两个短 view 也能说明变化，例如改期前 2/2 已确认，改期后 0/2，旧确认留在历史。连续变量用滑块，离散情景用选项。先给看得懂的初值，把相关控件和读数放在主图旁，共用一份 state 和 derive；图中的位置、范围或显隐应随操作而变。',
-  '先核对题设、数据来源、单位和等号归属，再核对默认值、一个对照值和边界值。正文、图、读数和文字回退用同一组结果。固定情景可填已算好的值；用假设说明原理时标明示意。',
+  '先核对题设、数据来源、单位和等号归属，再核对默认值、一个对照值和边界值。正文、图、读数和文字回退用同一组结果。题目给了固定数字时，先用算好的值画图或填表；用假设说明原理时标明示意。',
   '用 iui 围栏包住 miopiik-ml 的 <ui density="auto" fallback="一句话保留核心解释">…</ui>；fallback 必填，和正文结论一致。drawing 用 width/height/label，图内可用 <view label="条件" caption="变化的解释">…</view> 切换图层；需要联动图外内容时给 drawing 写 bind="$state.mode"，各 view 写不同的 value。',
   '交互只有一种模型：控件写 $state，其余读 $state。<state name="x" value="4"/> 声明初值，<derive name="y" expr="round($state.x * 2, 1)"/> 命名计算；slider 写 bind/min/max/step，segmented 的 options 用合法 JSON 如 options=\'[{"label":"短","value":"short"}]\'，toggle 绑定布尔。button 只在用户触发时做 set/append/pop/reset/copy。控件只改当前片段，不产生消息。',
   '数字关系用 metric、table（同时写 columns 和 rows）和 chart（kind 取 bar/line/donut/interval）。占比要求各项非负且合计大于零；指标 delta 只有明确好坏时才给 tone。图表自带「查看数据」，需要逐项核对时可提示读者展开。过程用 steps 包 step；对照用 views 包 view；关系用 diagram（node 配 edge，可用 lane 分组）；补充细节用 details。',

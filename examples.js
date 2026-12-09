@@ -10,6 +10,21 @@
 const FENCE = '\u0060\u0060\u0060'
 
 export const IUI_PROMPT_EXAMPLES = [
+  `并排核对固定选项时，一张小表就够了：
+${FENCE}iui
+<ui fallback="单人版仅自己访问，协作版项目成员可访问">
+<table columns='["方案","可访问者"]' rows='[["单人版","自己"],["协作版","项目成员"]]'/>
+</ui>
+${FENCE}`,
+  `体验离散设置时，共同信息只写一次，用 views 切换差异：
+${FENCE}iui
+<ui fallback="普通模式显示名称和时间；精简模式只显示名称">
+<views label="显示模式">
+  <view label="普通"><text text="名称和时间"/></view>
+  <view label="精简"><text text="只显示名称"/></view>
+</views>
+</ui>
+${FENCE}`,
   `例如解释影长变化，让图旁的切换器同时更新光路、图注和影长：
 ${FENCE}iui
 <ui density="auto" fallback="光线越贴近地面，同一根竖杆的影子越长">

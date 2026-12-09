@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const IUI_PLUGIN_VERSION = "0.3.0"
+    const IUI_PLUGIN_VERSION = "0.3.3"
     const C = {
       text: 'var(--dsw-alias-label-primary, #ddd)',
       muted: 'var(--dsw-alias-label-secondary, #999)',
@@ -3052,7 +3052,10 @@ window.__ModuleLoader__.load({
 
       function splitMarkdown(text, splitInline, includeOpenIui = false) {
         const source = String(text ?? '')
-        if (!splitInline && !source.includes('```') && !source.includes('<ui')) return [{ kind: 'text', text: source }]
+        // 无围栏、无裸 UI，且（块级或没有行内 token）时整段原样返回，避免常见的纯文本路径做案头工作。
+        if (!source.includes('```') && !source.includes('<ui') && (!splitInline || !source.includes('{{'))) {
+          return [{ kind: 'text', text: source }]
+        }
         const parts = []
         const pushText = (value) => {
           if (value === '') return
