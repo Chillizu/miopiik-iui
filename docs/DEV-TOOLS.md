@@ -22,4 +22,4 @@ npm run icon:check
 
 浏览器端到端脚本需要本地 DSH Web 与 Playwright，可通过 `MIOPIIK_DSH_BASE_URL`、`MIOPIIK_PROFILE_NODE_MODULES` 和 `MIOPIIK_DSH_HOME` 指向测试环境。离线历史回放可运行 `node tools/dev/legacy-replay-offline.mjs <会话目录>`。
 
-`node --test test/fork-generator.test.js` 覆盖 `0.2.2-rc.1`、`0.2.2-rc.5`、`0.2.3-alpha.4` 三种构建的生成、幂等与只读校验；未知版本或锚点失配时生成器明确失败，不留下半成品。固定钟点与提前量验收见 [FIXED-MOMENTS-ACCEPTANCE.md](FIXED-MOMENTS-ACCEPTANCE.md)，提示分层与表达时机见 [EXPRESSION-TIMING.md](EXPRESSION-TIMING.md)。
+`node --test test/fork-generator.test.js` 覆盖 `0.2.2-rc.1`、`0.2.2-rc.5`、`0.2.3-alpha.4`、`0.3.0-rc.1` 四种构建的生成、幂等与只读校验；未知版本或锚点失配时生成器明确失败，不留下半成品。固定钟点与提前量验收见 [FIXED-MOMENTS-ACCEPTANCE.md](FIXED-MOMENTS-ACCEPTANCE.md)，提示分层与表达时机见 [EXPRESSION-TIMING.md](EXPRESSION-TIMING.md)。

@@ -1,12 +1,12 @@
 # MiOpIIk IUI — ui-chat markdown-embeds patch（锚点上下文补丁，不是 unified diff）
 #
-# target  : @deepseek-ai/dsh-client-ui-chat 0.2.3-alpha.4（minified build）
+# target  : @deepseek-ai/dsh-client-ui-chat 0.3.0-rc.1（minified build）
 # source  : @deepseek-ai/dsh-client-ui-chat/lib/client.js（版本从上游 package.json 读取）
 # generate: node tools/fork-chat-embeds.mjs（MIOPIIK_DSH_DIR 指向对应版本的 DSH 安装；版本不匹配会明确失败）
 # method  : 压缩构建的 lib/client.js 是单行 ~500KB，整行 unified diff 不可审阅。
 #           这里给出精确锚点、原始 snippet 与替换 snippet；应用由生成器按锚点重建，
 #           不会对压缩源码做文本替换，因此也不提供行号。
-# support : 0.2.2-rc.1（pretty）、0.2.2-rc.5（minified）、0.2.3-alpha.4（minified）
+# support : 0.2.2-rc.1（pretty）、0.2.2-rc.5（minified）、0.2.3-alpha.4（minified）、0.3.0-rc.1（minified）
 # captured: react=react jsx=react_jsx_runtime primitives=_deepseek_ai_dsh_client_ui_primitives_client key=i
 # invariants:
 #   - reasoning 分支字节未改（前后 sha256 一致），折叠边界与 ReasoningRow 原生所有权不变

@@ -10,7 +10,7 @@ MiOpIIk IUI（`miopiik-iui`）为 DeepSeek Harness（DSH）Web 聊天提供交�
 
 ## 安装
 
-使用 Node.js 23.6 及以上版本及 DSH Web profile。已验证的 DSH 版本为 `0.2.2-rc.1`、`0.2.2-rc.5` 和 `0.2.3-alpha.4`；后两者需在隔离安装副本内挂载补丁。
+使用 Node.js 23.6 及以上版本及 DSH Web profile。已验证的 DSH 版本为 `0.2.2-rc.1`、`0.2.2-rc.5`、`0.2.3-alpha.4` 和 `0.3.0-rc.1`；官方发布构建（`0.2.2-rc.5` 及以后）需在隔离安装副本内挂载补丁。
 
 1. 从 [GitHub 发布](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.3)下载 `miopiik-iui-0.3.3.tgz` 和 `SHA256SUMS.txt`，校验后安装。
 

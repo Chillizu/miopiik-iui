@@ -332,6 +332,43 @@ test('minified 夹具：别名全部动态捕获（不写死宿主标识符）',
   assert.match(readFileSync(patch, 'utf8'), /captured: react=_react jsx=_jsx primitives=_prim key=i/u)
 })
 
+test('0.3.0-rc.1 紧凑构建：无空格 memo 包装与反引号 case 仍按 minified 识别', () => {
+  const fake = createFakeDsh('compact-030', { version: '0.3.0-rc.1', format: 'minified' })
+  const fork = join(tmpRoot, 'fork-compact-030')
+  const patch = join(tmpRoot, 'patch-compact-030.patch')
+  cleanDir(fork)
+  rmSync(patch, { force: true })
+  const json = buildJson([], { dshDir: fake.dshDir, fork, patch })
+  assert.equal(json.version, '0.3.0-rc.1')
+  assert.equal(json.format, 'minified')
+  assert.equal(json.textCaseLabel, 'case`text`:')
+  assert.equal(json.reasoningUnchanged, true)
+  assert.equal(json.patch.targetVersion, '0.3.0-rc.1')
+  assert.equal(json.patch.canonicalTarget, PATCH_TARGET_VERSION === '0.3.0-rc.1')
+  checkNodeCheck(join(fork, 'lib', 'client.js'))
+  assert.match(
+    readFileSync(patch, 'utf8'),
+    new RegExp(`target\\s*:\\s*@deepseek-ai/dsh-client-ui-chat 0\\.3\\.0-rc\\.1`, 'u'),
+  )
+  const check = runCliOk(['--check'], { dshDir: fake.dshDir, fork, patch })
+  assert.match(check.stdout, /分支一致/u)
+  assert.match(check.stdout, /0\.3\.0-rc\.1/u)
+})
+
+test('版本与构建格式错配：明确报错，不把 pretty 源码当成 minified 版本处理', () => {
+  const fake = createFakeDsh('format-mismatch', { version: '0.3.0-rc.1', format: 'pretty' })
+  const fork = join(tmpRoot, 'fork-format-mismatch')
+  const patch = join(tmpRoot, 'patch-format-mismatch.patch')
+  cleanDir(fork)
+  rmSync(patch, { force: true })
+  const result = runCli([], { dshDir: fake.dshDir, fork, patch })
+  assert.notEqual(result.status, 0, '格式与版本不匹配必须失败')
+  assert.match(result.stderr, /构建格式与版本不匹配/u)
+  assert.match(result.stderr, /0\.3\.0-rc\.1/u)
+  assert.equal(existsSync(fork), false, '失败时不得创建 fork')
+  assert.equal(existsSync(patch), false, '失败时不得创建补丁')
+})
+
 test('unsupported 版本：明确报错（版本 + 支持清单）且不写任何半成品', () => {
   const fake = createFakeDsh('unsupported', { version: '0.2.2-rc.4', format: 'pretty' })
   const fork = join(tmpRoot, 'fork-unsupported')
@@ -598,6 +635,7 @@ test('行内嫁接与局部降级路径保留（能力标记/本地开关/HTML �
 const OFFICIAL = [
   { label: 'rc.5', version: '0.2.2-rc.5', expectedPrimitives: '_deepseek_ai_dsh_client_ui_primitives' },
   { label: 'alpha.4', version: '0.2.3-alpha.4', expectedPrimitives: '_deepseek_ai_dsh_client_ui_primitives_client' },
+  { label: 'rc0301', version: '0.3.0-rc.1', expectedPrimitives: '_deepseek_ai_dsh_client_ui_primitives_client' },
 ]
 
 for (const official of OFFICIAL) {

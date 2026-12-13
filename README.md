@@ -10,7 +10,7 @@ For background tasks and conversation memory, see [MiOpIIk Agent](https://github
 
 ## Install
 
-Use Node.js 23.6 or newer and a DSH Web profile. The tested DSH versions are `0.2.2-rc.1`, `0.2.2-rc.5`, and `0.2.3-alpha.4`; the latter two need an isolated DSH install copy for the patch.
+Use Node.js 23.6 or newer and a DSH Web profile. The tested DSH versions are `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4`, and `0.3.0-rc.1`; the official release builds (`0.2.2-rc.5` and later) need an isolated DSH install copy for the patch.
 
 1. Download `miopiik-iui-0.3.3.tgz` and `SHA256SUMS.txt` from the [GitHub release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.3). Verify the checksum before installing the tarball.
 

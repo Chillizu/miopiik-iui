@@ -9,7 +9,9 @@
  * 支持的上游包与构建格式（版本从 <upstream>/package.json 读取，未知版本明确失败）：
  *   - 0.2.2-rc.1      pretty（本机全局 DSH 基线，本地回归）
  *   - 0.2.2-rc.5      minified（官方发布包）
- *   - 0.2.3-alpha.4   minified（官方发布包；committed patch 的 target）
+ *   - 0.2.3-alpha.4   minified（官方发布包）
+ *   - 0.3.0-rc.1      minified（官方发布包；committed patch 的 target；紧凑单行构建，
+ *                     `case\`text\`:` 形状与 0.2.3 系列相同，仅空白与别名不同）
  *
  * 宿主标识符不写死：react alias、jsx runtime alias、primitives 绑定名与 jsx 调用形状
  * 全部从上游源码动态捕获（pretty 与 minified 用同一套锚点）。只替换 text 分支里的
@@ -50,13 +52,14 @@ function envPath(name, fallback) {
 export const forkDir = envPath('MIOPIIK_FORK_DIR', join(root, 'upstream', 'dsh-client-ui-chat-embeds'))
 export const patchPath = envPath('MIOPIIK_FORK_PATCH', join(root, 'patches', 'chat-markdown-embeds.patch'))
 
-/** committed patch 的目标版本：官方 0.2.3-alpha.4（minified）。 */
-export const PATCH_TARGET_VERSION = '0.2.3-alpha.4'
+/** committed patch 的目标版本：官方 0.3.0-rc.1（minified）。 */
+export const PATCH_TARGET_VERSION = '0.3.0-rc.1'
 /** 支持的上游版本 -> 期望的构建格式。 */
 export const SUPPORTED_VERSIONS = Object.freeze({
   '0.2.2-rc.1': 'pretty',
   '0.2.2-rc.5': 'minified',
   '0.2.3-alpha.4': 'minified',
+  '0.3.0-rc.1': 'minified',
 })
 const SUPPORTED_LIST = Object.keys(SUPPORTED_VERSIONS).map((version) => `${version}（${SUPPORTED_VERSIONS[version]}）`).join('、')
 
