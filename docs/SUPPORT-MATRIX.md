@@ -2,7 +2,7 @@
 
 | 项目 | 支持范围 |
 |---|---|
-| 发布渠道 | GitHub、npm 与 DSH Discover `0.3.3` |
+| 发布渠道 | GitHub、npm 与 DSH Discover `0.3.4` |
 | 运行环境 | DSH Web `0.2.2-rc.1`（pretty）、`0.2.2-rc.5`、`0.2.3-alpha.4` 与 `0.3.0-rc.1`（minified）验证基线，Node.js ≥ 23.6 |
 | 正文渲染 | 需要[实验性 chat 包补丁](UPSTREAM-MARKDOWN-EMBED.md)。原版聊天包保留 Markdown 字面文本，插件页可预览 |
 | 代码区域 | 非 `iui` 围栏、未闭合围栏、4 空格缩进代码与行内代码内的 `<ui>` 和 token 保持代码文本 |

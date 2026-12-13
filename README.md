@@ -2,7 +2,7 @@
 
 <img src="icon.svg" width="96" alt="MiOpIIk IUI icon">
 
-**Version 0.3.3** (stable) · English · [简体中文](README.zh-CN.md)
+**Version 0.3.4** (stable) · English · [简体中文](README.zh-CN.md)
 
 MiOpIIk IUI (`miopiik-iui`) adds interactive charts, tables, diagrams, and status badges to DeepSeek Harness (DSH) Web chat. For example, compare plans side by side in a table or change an assumption and see the chart update inside the same Markdown reply.
 
@@ -12,14 +12,14 @@ For background tasks and conversation memory, see [MiOpIIk Agent](https://github
 
 Use Node.js 23.6 or newer and a DSH Web profile. The tested DSH versions are `0.2.2-rc.1`, `0.2.2-rc.5`, `0.2.3-alpha.4`, and `0.3.0-rc.1`; the official release builds (`0.2.2-rc.5` and later) need an isolated DSH install copy for the patch.
 
-1. Download `miopiik-iui-0.3.3.tgz` and `SHA256SUMS.txt` from the [GitHub release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.3). Verify the checksum before installing the tarball.
+1. Download `miopiik-iui-0.3.4.tgz` and `SHA256SUMS.txt` from the [GitHub release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.4). Verify the checksum before installing the tarball.
 
    ```sh
    sha256sum -c SHA256SUMS.txt
-   dsh plugin --profile <profile> add ./miopiik-iui-0.3.3.tgz
+   dsh plugin --profile <profile> add ./miopiik-iui-0.3.4.tgz
    ```
 
-   For npm, run `dsh plugin --profile <profile> add miopiik-iui@0.3.3`, or add the [MiOpIIk index](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json) under **Plugins → Discover** after enabling custom plugin indexes.
+   For npm, run `dsh plugin --profile <profile> add miopiik-iui@0.3.4`, or add the [MiOpIIk index](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json) under **Plugins → Discover** after enabling custom plugin indexes.
 2. Follow the [host patch guide](docs/UPSTREAM-MARKDOWN-EMBED.md) to enable in-chat rendering. Restart the target DSH Web process and reload the browser.
 3. Open **Plugins → Installed → MiOpIIk IUI** to check patch status and try the live preview.
 
