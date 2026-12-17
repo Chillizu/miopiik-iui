@@ -10,8 +10,8 @@ import { fencedBlocks, iuiBlocks } from './helpers/fences.js'
 const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 
 /** 常驻提示的体量预算：只放规则与最低语法，不让默认请求被语法书占满。 */
-const CHARTER_BUDGET = 2400
-const TOTAL_BUDGET = 8200
+const CHARTER_BUDGET = 3200
+const TOTAL_BUDGET = 14000
 
 
 test('常驻章程只留可操作规则与最低语法：无完整示例、体量受预算约束', () => {
@@ -25,7 +25,8 @@ test('常驻章程只留可操作规则与最低语法：无完整示例、体�
   assert.match(IUI_CHARTER, /由你按内容判断/u)
   assert.doesNotMatch(IUI_CHARTER, /优先普通 Markdown/u)
   assert.match(IUI_CHARTER, /不要为了画界面去查源码/u)
-  assert.match(IUI_CHARTER, /只要一句话或纯文字/u)
+  assert.match(IUI_CHARTER, /用户明确只要纯文字时遵从/u)
+  assert.match(IUI_CHARTER, /一句话或短段足以答完/u)
   assert.match(IUI_CHARTER, /fallback 必填/u)
 })
 
@@ -62,6 +63,19 @@ test('绘图约束保留：只用主题色、字号 8–64、对齐 start/middle
   assert.doesNotMatch(IUI_CHARTER, /style=/iu)
 })
 
+test('提示词鼓励多种形式与自由拼装，而不是只把内容压成表格', () => {
+  assert.match(IUI_CHARTER, /不限块数/u)
+  assert.match(IUI_CHARTER, /不同形式/u)
+  assert.match(IUI_CHARTER, /不要把所有内容都压成表格/u)
+  assert.match(IUI_CHARTER, /自己拼/u)
+  assert.match(IUI_CHARTER, /不要为了形式多样而重复信息/u)
+  assert.match(IUI_VISUAL_GUIDANCE, /选择时不要机械映射/u)
+  assert.match(IUI_VISUAL_GUIDANCE, /同一数据可以有多个视角/u)
+  assert.match(IUI_VISUAL_GUIDANCE, /drawing 是固定坐标画布/u)
+  assert.match(IUI_VISUAL_GUIDANCE, /没有 group、rotate 属性、文字自动换行或箭头头部/u)
+  assert.match(IUI_VISUAL_GUIDANCE, /不要用大段空白列伪造响应式左右对齐/u)
+})
+
 test('章程只引用真实支持的组件、图表种类与能力，不承诺未实现的东西', () => {
   const tags = [...IUI_CHARTER.matchAll(/<([a-z][a-z0-9-]*)/gu)].map((match) => match[1])
   assert.ok(tags.length >= 5, '章程应给出最低限度可解析的元素名')
@@ -79,6 +93,12 @@ test('章程只引用真实支持的组件、图表种类与能力，不承诺�
     assert.equal(IUI_CHARTER.includes(forbidden), false, `章程不应承诺 ${forbidden}`)
   }
   assert.match(IUI_CHARTER, /禁止自定义脚本、样式、网络和工具调用/u)
+  // 白名单里真实存在的能力不要被误判成幽灵组件。
+  for (const component of ['callout', 'empty']) assert.ok(ML_TAGS[component] !== undefined, `白名单应包含 ${component}`)
+  assert.match(IUI_CHARTER, /callout/u)
+  assert.match(IUI_CHARTER, /empty/u)
+  assert.match(IUI_CHARTER, /&&/u)
+  assert.match(IUI_CHARTER, /\|\|/u)
 })
 
 test('增强视觉默认关闭；开启后才注入完整语法与示例，关闭时提示段为空', () => {
@@ -122,7 +142,8 @@ test('鼓励程度默认平衡，可保存并即时改变常驻章程', () => {
   assert.equal(iuiCharter('balanced'), IUI_CHARTER, '默认档不应改变现有常驻章程')
   assert.match(iuiCharter('restrained'), /克制使用 IUI/u)
   assert.doesNotMatch(iuiCharter('restrained'), /积极使用 IUI/u)
-  assert.match(iuiCharter('eager'), /积极使用 IUI/u)
+  assert.match(iuiCharter('eager'), /积极寻找适合 IUI 的表达机会/u)
+  assert.match(iuiCharter('eager'), /不要为了提高出块率、组件数量或形式多样性而添加没有信息增益的界面/u)
   assert.equal(iuiCharter('unknown'), IUI_CHARTER, '未知档位退回默认章程')
 
   const sections = []
@@ -133,14 +154,16 @@ test('鼓励程度默认平衡，可保存并即时改变常驻章程', () => {
   } }, config)
   assert.equal(sections[0].text(), iuiCharter('restrained'))
   config.encouragement[write]('eager')
-  assert.match(sections[0].text(), /积极使用 IUI/u)
+  assert.match(sections[0].text(), /积极寻找适合 IUI 的表达机会/u)
   config.encouragement[write]('balanced')
   assert.equal(sections[0].text(), IUI_CHARTER)
 })
 
 test('长示例独立成模块，全部可解析、零降级，且不回流到常驻章程', () => {
-  assert.equal(IUI_PROMPT_EXAMPLES.length, 5)
+  assert.equal(IUI_PROMPT_EXAMPLES.length, 9)
   for (const example of IUI_PROMPT_EXAMPLES) {
+    assert.match(example, /^模式：/u, '示例应以模式标注开头')
+    assert.equal(fencedBlocks(example).length, 1, '每个示例只包含一个 iui 围栏')
     assert.match(example, /\u0060{3}iui\n/u, '示例必须使用 iui 围栏')
     const exampleBlock = fencedBlocks(example)[0]
     assert.ok(exampleBlock !== undefined, '示例必须包含 iui 围栏')
@@ -152,6 +175,9 @@ test('长示例独立成模块，全部可解析、零降级，且不回流到�
     assert.equal(checked.degraded, 0, '示例在校验阶段不得降级')
     assert.equal(IUI_CHARTER.includes(example.slice(0, 60)), false, '示例不得回流到常驻章程')
   }
+  const gridExample = fencedBlocks(IUI_PROMPT_EXAMPLES[1])[0].raw
+  const cards = [...gridExample.matchAll(/<card\b[^>]*>/gu)].map((match) => match[0])
+  assert.ok(cards.some((card) => !card.includes('span="2"')), '卡片示例应包含真正并排的卡片，而不是全部跨列')
   // 示例模块单独可导入，便于按需注入与测试。
   assert.match(source, /from '\.\/examples\.js'/u)
   assert.match(readFileSync(new URL('../examples.js', import.meta.url), 'utf8'), /export const IUI_PROMPT_EXAMPLES/u)

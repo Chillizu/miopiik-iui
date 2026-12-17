@@ -20,7 +20,7 @@ Use a DSH Web profile with the native Markdown fence layer (`conversation.chat.m
    ```
 
    For npm, run `dsh plugin --profile <profile> add miopiik-iui@0.3.5`, or add the [MiOpIIk index](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json) under **Plugins → Discover** after enabling custom plugin indexes.
-2. Restart the target DSH Web process and reload the browser. Open **Plugins → Installed → MiOpIIk IUI** to check the native layer status and try the live preview.
+2. Restart the target DSH Web process and reload the browser. Open **Plugins → Installed → MiOpIIk IUI** to check the native layer status and adjust the plugin settings.
 
 To upgrade, install the new package in the same profile and restart it. To uninstall, run `dsh plugin --profile <profile> remove miopiik-iui` and restart the profile.
 
@@ -39,7 +39,7 @@ Insert an `iui` fence. A block that cannot be parsed or validated shows a readab
 ```
 ~~~
 
-The plugin page has a browser-local rendering switch, an `encouragement` setting (`restrained` / `balanced` / `eager`, default `balanced`) that adjusts how often the model is prompted to use IUI, and the optional `enhancedVisuals` prompt setting, which defaults to off; enabling it injects the worked examples and full property reference into the prompt, while the always-on charter stays minimal. See the [markup and examples](docs/PROGRAMMABLE-IUI.md) for local state, charts, and drawing. Bar charts use a real zero baseline and keep negative values below it. A donut chart with negative values or a non-positive total shows an explicit notice with the original numbers instead of a ring. A metric `delta` stays neutral unless an explicit `tone` gives it meaning.
+The plugin page has a browser-local rendering switch, an `encouragement` setting (`restrained` / `balanced` / `eager`, default `balanced`) that adjusts how often the model is prompted to use IUI, and the optional `enhancedVisuals` prompt setting, which defaults to off; enabling it injects pattern examples (references, not fixed templates) and the full property reference into the prompt, while the always-on charter stays minimal. See the [markup and examples](docs/PROGRAMMABLE-IUI.md) for local state, charts, and drawing. Bar charts use a real zero baseline and keep negative values below it. A donut chart with negative values or a non-positive total shows an explicit notice with the original numbers instead of a ring. A metric `delta` stays neutral unless an explicit `tone` gives it meaning.
 
 ## Known limitations
 

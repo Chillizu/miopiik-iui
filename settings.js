@@ -2,7 +2,7 @@
  * MiOpIIk IUI — the plugin's own page: Plugins → Installed → MiOpIIk IUI.
  *
  * The render preference is browser-local. Prompt generation is a Host setting.
- * Both appear with the live preview on the same plugin page.
+ * Both appear on the same plugin page, with no demo or sample source.
  * Trusted plugin chrome only: theme tokens, no gradients, no fake switches.
  */
 const IUI_PREF_KEY = 'miopiik.markdownEmbeds'
@@ -21,17 +21,6 @@ const IUI_ENCOURAGEMENT_HINTS = {
   eager: '积极 · 更偏好视觉表达，有可比较的关系就主动配界面',
 }
 
-const IUI_PREVIEW_ML = `<ui title="活动概览" fallback="7 日活跃 1,248；30 日活跃 4,826">
-  <state name="v" value='{"range":{"total":"1,248","change":"+12.6%","points":[["一",92],["二",118],["三",105],["四",148],["五",167],["六",191],["日",220]]},"detail":true,"q":""}'/>
-  <column>
-    <metric label="活跃访问" value="$state.v.range.total" unit="次" delta="$state.v.range.change"/>
-    <segmented bind="$state.v.range" options='[{"label":"近 7 天","value":{"total":"1,248","change":"+12.6%","points":[["一",92],["二",118],["三",105],["四",148],["五",167],["六",191],["日",220]]}},{"label":"近 30 天","value":{"total":"4,826","change":"+8.3%","points":[["第1周",940],["第2周",1080],["第3周",1275],["第4周",1531]]}}]'/>
-    <chart kind="line" series="$state.v.range.points" source="虚构演示数据"/>
-    <toggle label="明细表" bind="$state.v.detail"/>
-    <input bind="$state.v.q" placeholder="过滤渠道…"/>
-    <table columns='["渠道","活跃"]' rows='[["Web 客户端",742],["CLI",331],["API",175]]' caption="虚构演示数据" filter="$state.v.q" when="$state.v.detail"/>
-  </column>
-</ui>`
 function iuiIsEnabled() {
   try { return localStorage.getItem(IUI_PREF_KEY) !== '0' } catch { return true }
 }
@@ -48,8 +37,6 @@ const IUI_PAGE = {
     width: '100%', minWidth: 0, boxSizing: 'border-box',
     color: 'var(--dsw-alias-label-primary)', fontFamily: 'inherit',
   },
-  section: { display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 },
-  title: { margin: 0, fontSize: 13, fontWeight: 500, lineHeight: '18px' },
   hint: {
     margin: 0, fontSize: 12, lineHeight: '18px',
     color: 'var(--dsw-alias-label-tertiary)', overflowWrap: 'anywhere',
@@ -65,12 +52,6 @@ const IUI_PAGE = {
     display: 'flex', gap: 10, flexWrap: 'wrap',
     fontSize: 11.5, lineHeight: '16px',
     color: 'var(--dsw-alias-label-tertiary)',
-  },
-  preview: {
-    border: '.5px solid var(--dsw-alias-border-l4)',
-    borderRadius: 'var(--dsw-radius-lg)',
-    background: 'var(--dsw-alias-bg-layer-1)',
-    padding: '12px clamp(9px, 2vw, 17px)', minHeight: 142, minWidth: 0, overflow: 'hidden',
   },
 }
 
@@ -237,23 +218,6 @@ function IuiPluginPage({ formSource }) {
     error ? h('p', { role: 'alert', style: { margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' } }, error) : null,
     formSource === null ? null : h(IuiEnhancedPromptSetting, { formSource }),
     formSource === null ? null : h(IuiEncouragementSetting, { formSource }),
-    h(
-      'section',
-      { style: IUI_PAGE.section },
-      h('h3', { style: IUI_PAGE.title }, '效果预览'),
-      h(
-        'div',
-        { 'data-iui-settings-preview': enabled ? 'live' : 'paused', style: IUI_PAGE.preview },
-        enabled
-          ? renderIuiFence(IUI_PREVIEW_ML)
-          : h(
-              'div',
-              { role: 'status', style: { minHeight: 142, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 5, color: 'var(--dsw-alias-label-tertiary)' } },
-              h('strong', { style: { fontSize: 12, fontWeight: 650 } }, '预览已暂停'),
-              h('span', { style: { fontSize: 11, textAlign: 'center', overflowWrap: 'anywhere' } }, '开启「在聊天中显示 IUI」即可恢复预览。'),
-            ),
-      ),
-    ),
     h(
       'div',
       { 'data-iui-plugin-status': '1', style: IUI_PAGE.status },

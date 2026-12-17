@@ -12,7 +12,7 @@
 | 局部交互 | `views` / `view`、`segmented`、`toggle`、`slider`、`input`、`button` |
 | 关系和几何 | `diagram` / `lane` / `node` / `edge`，或 `drawing` 与几何图元 |
 
-普通正文适合解释原因和结论。选项要一次看全时用表格。读者需要试条件时用切换。核心内容应能通过 `fallback` 读到。
+普通正文适合解释原因和结论。少量方案可用 `views` 或 `card` 对照，线性步骤用 `steps`，逐格核对多字段才优先 `table`；读者需要试条件时用切换。核心内容应能通过 `fallback` 读到。`enhancedVisuals` 注入的示例是模式参考，请按当下内容重排，不要照搬。
 
 ## 局部状态
 

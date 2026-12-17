@@ -20,7 +20,7 @@ MiOpIIk IUI（`miopiik-iui`）为 DeepSeek Harness（DSH）Web 聊天提供交�
    ```
 
    通过 npm 安装时运行 `dsh plugin --profile <profile> add miopiik-iui@0.3.5`，或启用自定义插件索引后，在 **插件 → Discover** 中添加 [MiOpIIk 索引](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json)。
-2. 重启目标 DSH Web 进程并刷新浏览器。打开 **插件 → 已安装 → MiOpIIk IUI**，检查原生围栏层状态并试用预览。
+2. 重启目标 DSH Web 进程并刷新浏览器。打开 **插件 → 已安装 → MiOpIIk IUI**，检查原生围栏层状态并调整插件设置。
 
 升级时把新版装进同一 profile 后重启。卸载时运行 `dsh plugin --profile <profile> remove miopiik-iui`，再重启 profile。
 
@@ -39,7 +39,7 @@ MiOpIIk IUI（`miopiik-iui`）为 DeepSeek Harness（DSH）Web 聊天提供交�
 ```
 ~~~
 
-插件页有浏览器本地渲染开关、`encouragement` 鼓励程度设置（克制 / 平衡 / 积极，默认平衡）和可选的 `enhancedVisuals` 提示设置，后者默认关闭；鼓励程度调整常驻章程对模型使用 IUI 的主动程度，开启 `enhancedVisuals` 后会把长示例与完整属性说明注入提示词，常驻章程保持最小。状态、图表和绘图语法见[标记与示例](docs/PROGRAMMABLE-IUI.md)。柱图使用真实零基线，负值向下；环图遇到负值或合计不为正时显示明确提示并保留原始数值，不画环；metric 的 `delta` 只在显式 `tone` 下着色。
+插件页有浏览器本地渲染开关、`encouragement` 鼓励程度设置（克制 / 平衡 / 积极，默认平衡）和可选的 `enhancedVisuals` 提示设置，后者默认关闭；鼓励程度调整常驻章程对模型使用 IUI 的主动程度，开启 `enhancedVisuals` 后会把模式示例（仅供参考、不是固定模板）与完整属性说明注入提示词，常驻章程保持最小。状态、图表和绘图语法见[标记与示例](docs/PROGRAMMABLE-IUI.md)。柱图使用真实零基线，负值向下；环图遇到负值或合计不为正时显示明确提示并保留原始数值，不画环；metric 的 `delta` 只在显式 `tone` 下着色。
 
 ## 已知限制
 

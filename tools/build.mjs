@@ -46,7 +46,7 @@ export function build() {
     closure('iui-ast.js', 'IUI_AST', ['IUI_VERSION', 'REGISTRY', 'LIMITS', 'INLINE_TYPES', 'TONES', 'ICONS', 'readBinding', 'resolveValue', 'validateAst', 'selectDerivePlan', 'writeStatePath', 'localActionValue', 'drawingProps', 'positionalTableColumns', 'tableMatrix', 'chartMatrix', 'chartTraces', 'chartMarks', 'chartIntervals', 'degradeToText'], 'const { EXPR_LIMITS, compileExpr } = IUI_EXPR'),
     closure('miopiik-ml.js', 'MIOPIIK_ML', ['ML_VERSION', 'ML_TAGS', 'parseMiopiikMl']),
     closure('inline-tokens.js', 'INLINE_TOKENS', ['describeInlineNode', 'inlineBadgePaint'], 'const { ICONS } = IUI_AST'),
-    closure('diagram-geometry.js', 'DIAGRAM_GEO', ['diagramEdges', 'diagramFallbackAnchors', 'placeDiagramCaptions']),
+    closure('diagram-geometry.js', 'DIAGRAM_GEO', ['planDiagram', 'layoutDiagram']),
     closure('drawing-label-layout.js', 'DRAWING_LABEL_LAYOUT', ['placeDrawingLabels']),
     closure('frame-theme.js', 'FRAME_THEME', ['FRAME_PRESET_ATTR', 'readHostTheme', 'framePresetCss', 'framePresetStyle']),
     read('renderer.js'),

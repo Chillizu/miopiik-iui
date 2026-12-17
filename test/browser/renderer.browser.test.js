@@ -1001,7 +1001,7 @@ const MAIN_RUN = `
         check('motDiagramConditional', () => {
           const ids = [...mot.querySelectorAll('[data-iui-diagram-node]')].map((el) => el.getAttribute('data-iui-diagram-node'));
           for (const id of ['q1', 'q2', 'q3']) if (!ids.includes(id)) return 'Q>0 时 ' + id + ' 应显示: ' + ids.join(',');
-          const edgeLabels = [...mot.querySelectorAll('[data-iui-diagram-edge-label]')].map((el) => el.textContent);
+          const edgeLabels = [...mot.querySelectorAll('[data-iui-diagram-edge-label], [data-iui-diagram-legend-item]')].map((el) => el.textContent);
           for (const label of ['积压 Q', '告警边', '接管边']) if (!edgeLabels.includes(label)) return 'edge 标签缺失 ' + label + ': ' + edgeLabels.join(',');
           const laneCount = mot.querySelector('[data-iui-diagram]').getAttribute('data-iui-diagram');
           if (laneCount !== '3') return 'Q>0 时应为 3 列: ' + laneCount;
@@ -1018,7 +1018,7 @@ const MAIN_RUN = `
           if (ids.includes('q1') || ids.includes('q3')) return 'Q=0 时条件节点应隐藏: ' + ids.join(',');
           // 隐藏 lane 仍有可见 node：忽略 lane 分组，节点并入首列而不是整组消失
           if (!ids.includes('q2')) return '隐藏 lane 的可见 node 不应消失: ' + ids.join(',');
-          const edgeLabels = [...mot.querySelectorAll('[data-iui-diagram-edge-label]')].map((el) => el.textContent);
+          const edgeLabels = [...mot.querySelectorAll('[data-iui-diagram-edge-label], [data-iui-diagram-legend-item]')].map((el) => el.textContent);
           if (edgeLabels.includes('积压 Q') || edgeLabels.includes('接管边')) return '引用隐藏节点的 edge 应跳过: ' + edgeLabels.join(',');
           const laneLabels = [...mot.querySelectorAll('[data-iui-diagram-lane]')].map((el) => (el.firstElementChild === null ? '' : el.firstElementChild.textContent));
           if (laneLabels.some((text) => text.includes('告警')) || laneLabels.some((text) => text.includes('接管'))) return '隐藏 lane 的列应移除: ' + laneLabels.join('|');
@@ -2093,7 +2093,7 @@ function dumpDom(html, name = 'dump') {
 
 let visibleChromium = null
 
-test('插件页与设置页在真实 Chromium DOM 中各自完整呈现，并使用真实渲染器预览', (t) => {
+test('插件页与设置页在真实 Chromium DOM 中各自完整呈现', (t) => {
   const chromium = findChromium()
   if (chromium === null) {
     t.skip('未找到 Chromium（可用 CHROMIUM_PATH / MIOPIIK_CHROMIUM 指定）：跳过真实 DOM 渲染检查')
@@ -2111,8 +2111,8 @@ test('插件页与设置页在真实 Chromium DOM 中各自完整呈现，并使
   assert.match(html,/data-errors=""/u,'浏览器不应有运行时错误')
   assert.match(html,/data-iui-plugin-settings="1"/u)
   assert.match(html,/role="switch"/u)
-  assert.match(html,/data-iui-settings-preview="live"/u,'预览必须连接真实 IUI 注册表')
-  assert.match(html,/data-iui-output="ok"/u,'预览应通过真正的 AST 渲染器')
+  assert.doesNotMatch(html,/data-iui-settings-preview/u,'插件页不应再展示效果预览')
+  assert.match(html,/data-iui-output="ok"/u,'演示块应通过真正的 AST 渲染器')
   assert.match(html,/data-iui-fence-state="native"/u)
   assert.doesNotMatch(html,/data-iui-preview-source="1"/u,'插件页不应再展示示例源码')
   assert.doesNotMatch(html,/data-iui-chart-empty="1"/u,'预览图表不应为空')

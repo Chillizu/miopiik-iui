@@ -1392,18 +1392,14 @@
     }
 
     function IuiDiagram({ item, resolve, resolveText, visible, weight }) {
-      // Measure the actual diagram canvas so connectors follow layout and text wrapping.
       const props = item.props ?? {}
       const str = (value) => (value === undefined || value === null ? '' : String(value))
-      // 文本类属性走字面量回退解析；diagram 子树的 label/note 与主树同一套规则。
       const read = (value) => str(resolveText === undefined ? resolve(value) : resolveText(value))
       const kids = Array.isArray(item.children) ? item.children : []
       const lanes = []
       const notes = []
       const edges = []
       const freeNodes = []
-      // 先过滤子树：隐藏 node 不进入布局/布线，引用隐藏 node 的 edge 一并跳过，
-      // 隐藏 lane 若仍有可见 node 则忽略其分组（节点并入首列），无可见节点的列整列去掉。
       for (const child of kids) {
         if (child.type === 'lane') {
           const laneVisible = visible(child)
@@ -1412,28 +1408,14 @@
             .filter((laneChild) => laneChild?.type === 'node' && visible(laneChild))
             .map((laneChild) => ({
               ...laneChild,
-              props: {
-                ...(laneChild.props ?? {}),
-                label: read(laneChild.props?.label),
-                note: read(laneChild.props?.note),
-              },
+              props: { ...(laneChild.props ?? {}), label: read(laneChild.props?.label), note: read(laneChild.props?.note) },
             }))
-          if (!laneVisible) {
-            freeNodes.push(...visibleNodes)
-            continue
-          }
+          if (!laneVisible) { freeNodes.push(...visibleNodes); continue }
           if (visibleNodes.length === 0) continue
           lanes.push({ ...child, props: { ...(child.props ?? {}), label: read(child.props?.label) }, children: visibleNodes })
         } else if (child.type === 'node') {
           if (!visible(child)) continue
-          freeNodes.push({
-            ...child,
-            props: {
-              ...(child.props ?? {}),
-              label: read(child.props?.label),
-              note: read(child.props?.note),
-            },
-          })
+          freeNodes.push({ ...child, props: { ...(child.props ?? {}), label: read(child.props?.label), note: read(child.props?.note) } })
         } else if (child.type === 'edge') {
           if (!visible(child)) continue
           edges.push({ ...child, props: { ...(child.props ?? {}), label: read(child.props?.label) } })
@@ -1448,25 +1430,28 @@
       const liveEdges = edges.filter((edge) => visibleIds.has(edge.props?.from) && visibleIds.has(edge.props?.to))
       const laneCount = Math.max(1, lanes.length)
       const PILL = 44
-      const GAP = 20
-      const HEAD = 36
-      const LANE_GAP = 22
-      const minWidth = laneCount * 100 + (laneCount - 1) * LANE_GAP
+      const ROW_GAP = 28
       const slots = lanes.map((lane) => (Array.isArray(lane.children) ? lane.children.filter((child) => child.type === 'node') : []))
-      const maxSlots = Math.max(1, ...slots.map((slot) => slot.length))
-      const laneOf = {}
-      const rowOf = {}
-      slots.forEach((laneNodes, li) => laneNodes.forEach((node, si) => { laneOf[node.props?.id] = li; rowOf[node.props?.id] = si }))
-      // 反向边（或多列同行正向跳跃）统一走底部弧线：静态判定即可，提前留出底部空间
-      const needsDrop = liveEdges.some((edge) => {
-        const f = laneOf[edge.props?.from]
-        const t = laneOf[edge.props?.to]
-        if (f === undefined || t === undefined) return false
-        if (f > t) return true
-        return f < t && Math.abs(f - t) > 1 && rowOf[edge.props?.from] === rowOf[edge.props?.to]
+      const nodeMeta = Object.create(null)
+      lanes.forEach((lane, li) => {
+        slots[li].forEach((node, si) => {
+          const id = node.props?.id
+          if (typeof id !== 'string') return
+          nodeMeta[id] = { lane: li, row: si, laneLength: slots[li].length, label: String(node.props?.label ?? '') }
+        })
       })
+      const plan = DIAGRAM_GEO.planDiagram(liveEdges, nodeMeta, laneCount)
+      const gridColumns = []
+      for (let li = 0; li < laneCount; li += 1) {
+        gridColumns.push('minmax(100px, 1fr)')
+        if (li < laneCount - 1) gridColumns.push(`${plan.channelWidths[li]}px`)
+      }
+      if (plan.rightGutter > 0) gridColumns.push(`${plan.rightGutter}px`)
+      const gridTemplateColumns = gridColumns.join(' ')
+      const minWidth = laneCount * 100 + plan.channelWidths.reduce((total, value) => total + value, 0) + plan.rightGutter
       const viewportRef = React.useRef(null)
       const wrapRef = React.useRef(null)
+      const gridRef = React.useRef(null)
       const markerId = 'miopiik-arrow-' + React.useId().replace(/[^A-Za-z0-9_-]/gu, '')
       const [geo, setGeo] = React.useState(null)
       const geometryKey = JSON.stringify([
@@ -1474,92 +1459,134 @@
         liveEdges.map(({ props: edge }) => [edge.from, edge.to, edge.label, edge.kind]),
       ])
       React.useLayoutEffect(() => {
-        const root = wrapRef.current
+        const wrap = wrapRef.current
         const viewport = viewportRef.current
-        if (root === null || typeof root.querySelectorAll !== 'function') return
-        const nodes = [...root.querySelectorAll('[data-iui-diagram-node]')]
+        const grid = gridRef.current
+        if (wrap === null || typeof wrap.querySelectorAll !== 'function') return
+        let cancelled = false
+        const quantize = (value) => Math.round(value * 2) / 2
         const measure = () => {
-          const rootRect = root.getBoundingClientRect()
-          if (rootRect.width === 0 || rootRect.height === 0) return
+          if (cancelled || wrap === null) return
+          const wrapRect = wrap.getBoundingClientRect()
+          if (wrapRect.width === 0 || wrapRect.height === 0 || grid === null) return
+          const gridRect = grid.getBoundingClientRect()
           const anchors = Object.create(null)
-          for (const el of nodes) {
-            const r = el.getBoundingClientRect()
-            anchors[el.getAttribute('data-iui-diagram-node')] = { cx: r.left - rootRect.left + r.width / 2, cy: r.top - rootRect.top + r.height / 2, halfW: r.width / 2, halfH: r.height / 2 }
+          for (const el of wrap.querySelectorAll('[data-iui-diagram-node]')) {
+            const id = el.getAttribute('data-iui-diagram-node')
+            const rect = el.getBoundingClientRect()
+            if (id === null) continue
+            anchors[id] = {
+              cx: rect.left - wrapRect.left + rect.width / 2,
+              cy: rect.top - wrapRect.top + rect.height / 2,
+              halfW: rect.width / 2,
+              halfH: rect.height / 2,
+            }
           }
-          const { arcs } = DIAGRAM_GEO.diagramEdges(liveEdges, anchors, rootRect.width / laneCount)
-          const overflow = viewport !== null && rootRect.width > viewport.clientWidth + 1
-          const next = { width: rootRect.width, height: rootRect.height, arcs: DIAGRAM_GEO.placeDiagramCaptions(arcs, rootRect.width, rootRect.height), overflow }
-          const signature = JSON.stringify(next)
-          setGeo((prev) => (prev !== null && prev.signature === signature ? prev : { ...next, signature }))
+          const titles = [...wrap.querySelectorAll('.miopiik-diagram-lane-title')].map((el) => {
+            const rect = el.getBoundingClientRect()
+            return { left: rect.left - wrapRect.left, right: rect.right - wrapRect.left, top: rect.top - wrapRect.top, bottom: rect.bottom - wrapRect.top }
+          })
+          const layout = DIAGRAM_GEO.layoutDiagram({
+            edges: liveEdges, anchors, titles, nodeMeta, plan,
+            width: wrapRect.width, gridBottom: gridRect.bottom - wrapRect.top,
+          })
+          const overflow = viewport !== null && wrapRect.width > viewport.clientWidth + 1
+          const next = { ...layout, width: wrapRect.width, overflow, key: geometryKey }
+          next.signature = JSON.stringify({
+            w: quantize(wrapRect.width), h: quantize(layout.height), overflow,
+            paths: layout.paths.map((path) => [path.edgeIndex, path.d]),
+            labels: layout.labels.map((label) => [label.edgeIndex, quantize(label.x), quantize(label.y), label.w, label.h]),
+            badges: layout.badges.map((badge) => [badge.edgeIndex, badge.number, quantize(badge.x), quantize(badge.y)]),
+            legend: layout.legend.map((item) => [item.number, item.from, item.to, item.label]),
+          })
+          setGeo((previous) => previous !== null && previous.signature === next.signature && previous.key === next.key ? previous : next)
         }
         measure()
-        if (typeof ResizeObserver === 'undefined') return
+        if (typeof ResizeObserver === 'undefined') return () => { cancelled = true }
         const observer = new ResizeObserver(measure)
-        observer.observe(root)
+        observer.observe(wrap)
+        observer.observe(grid)
         if (viewport !== null) observer.observe(viewport)
-        for (const node of nodes) observer.observe(node)
-        return () => observer.disconnect()
+        for (const el of wrap.querySelectorAll('[data-iui-diagram-node], .miopiik-diagram-lane-title')) observer.observe(el)
+        if (typeof document !== 'undefined' && document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+          document.fonts.ready.then(() => { if (!cancelled) measure() }).catch(() => {})
+        }
+        return () => { cancelled = true; observer.disconnect() }
       }, [geometryKey])
-      const rowsHeight = HEAD + maxSlots * PILL + Math.max(0, maxSlots - 1) * GAP + (needsDrop ? 48 : 0)
-      const measured = geo !== null
-      const anchors = measured ? null : DIAGRAM_GEO.diagramFallbackAnchors(slots, laneCount, HEAD, PILL, GAP)
-      const layout = measured ? { arcs: geo.arcs } : DIAGRAM_GEO.diagramEdges(liveEdges, anchors, 360 / laneCount)
-      const svgWidth = measured ? geo.width : 360
-      const svgHeight = measured ? geo.height : rowsHeight
-      const markerSize = measured ? 7 : 6
+      const currentGeo = geo !== null && geo.key === geometryKey ? geo : null
+      const measured = currentGeo !== null
+      const svgWidth = measured ? currentGeo.width : 0
+      const svgHeight = measured ? currentGeo.height : 0
       const titleText = read(props.title)
       const sourceText = read(props.source)
       const weightStyle = weight !== undefined ? WEIGHT_STYLE[weight] : undefined
+      const laneNodes = lanes.flatMap((lane, li) => [
+        h('div', {
+          key: `lane-title-${li}`, 'data-iui-diagram-lane': String(li), className: 'miopiik-diagram-lane',
+          style: { gridColumn: String(li * 2 + 1), gridRow: '1', minWidth: 0 },
+        }, h('div', { className: 'miopiik-diagram-lane-title' }, String(lane.props?.label ?? ''))),
+        ...slots[li].map((child, si) => {
+          const cp = child.props ?? {}
+          const toneColor = (TONE_COLORS[cp.tone] ?? [null, C.text])[1]
+          const nodeWeight = weightOf(cp)
+          const nodeWeightStyle = nodeWeight === undefined ? undefined : WEIGHT_STYLE[nodeWeight]
+          return h('div', {
+            key: `lane-${li}-node-${si}`, 'data-iui-diagram-node': String(cp.id ?? ''), 'data-iui-weight': nodeWeightStyle === undefined ? undefined : nodeWeight,
+            className: 'miopiik-diagram-node',
+            style: {
+              gridColumn: String(li * 2 + 1), gridRow: String(si + 2), minHeight: PILL,
+              borderStyle: cp.tone === 'accent' ? 'dashed' : 'solid', borderColor: cp.tone ? toneColor : C.border,
+              color: cp.tone ? toneColor : C.text, ...(nodeWeightStyle ?? {}),
+            },
+          },
+            h('div', { className: 'miopiik-diagram-node-title' }, String(cp.label ?? '')),
+            String(cp.note ?? '') !== '' ? h('div', { className: 'miopiik-diagram-node-note' }, String(cp.note)) : null)
+        }),
+      ])
       return h(
         'div',
         { className: 'miopiik-enter', 'data-iui-diagram': String(lanes.length), 'data-iui-weight': weightStyle === undefined ? undefined : weight, style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, ...(weightStyle ?? {}) } },
         titleText === '' ? null : h('div', { className: 'miopiik-diagram-title' }, titleText),
         h('div', {
           ref: viewportRef, className: 'miopiik-diagram-scroll',
-          'data-iui-diagram-overflow': geo?.overflow === true ? 'true' : undefined,
-          tabIndex: geo?.overflow === true ? 0 : undefined,
-          role: geo?.overflow === true ? 'region' : undefined,
-          'aria-label': geo?.overflow === true ? `${titleText || '关系图'}，可横向滚动` : undefined,
+          'data-iui-diagram-overflow': currentGeo?.overflow === true ? 'true' : undefined,
+          tabIndex: currentGeo?.overflow === true ? 0 : undefined,
+          role: currentGeo?.overflow === true ? 'region' : undefined,
+          'aria-label': currentGeo?.overflow === true ? `${titleText || '关系图'}，可横向滚动` : undefined,
         }, h('div', { ref: wrapRef, style: { position: 'relative', width: '100%', minWidth } },
           h('svg', {
             viewBox: `0 0 ${svgWidth} ${svgHeight}`,
-            preserveAspectRatio: measured ? undefined : 'none',
             role: 'img',
             'aria-label': titleText === '' ? `泳道图，${liveEdges.length} 条连线` : `${titleText}，${liveEdges.length} 条连线`,
-            style: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' },
+            style: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none', zIndex: 1 },
           },
             h('defs', { key: 'defs' },
-              h('marker', { key: markerId, id: markerId, viewBox: `0 0 ${markerSize} ${markerSize}`, refX: markerSize - 0.5, refY: markerSize / 2, markerWidth: markerSize, markerHeight: markerSize, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' },
-                h('path', { d: `M0,0 L${markerSize},${markerSize / 2} L0,${markerSize} z`, fill: C.muted }))),
-            ...layout.arcs.map((arc, index) => h('path', { key: `edge-${index}`, d: arc.d, fill: 'none', stroke: C.muted, strokeWidth: 1.2, markerEnd: `url(#${markerId})`, strokeDasharray: arc.dashed ? '4 3' : undefined })),
+              h('marker', { key: markerId, id: markerId, viewBox: '0 0 7 7', refX: 6.5, refY: 3.5, markerWidth: 7, markerHeight: 7, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' },
+                h('path', { d: 'M0,0 L7,3.5 L0,7 z', fill: C.muted }))),
+            ...(currentGeo?.paths ?? []).map((path) => h('path', {
+              key: `edge-${path.edgeIndex}`, 'data-iui-diagram-edge-index': String(path.edgeIndex),
+              d: path.d, fill: 'none', stroke: C.muted, strokeWidth: 1.2,
+              markerEnd: `url(#${markerId})`, strokeDasharray: path.dashed ? '4 3' : undefined,
+            })),
           ),
-          ...layout.arcs.map((arc, index) => arc.label === null ? null : h('div', {
-            key: `edge-label-${index}`,
-            'data-iui-diagram-edge-label': '1',
+          h('div', {
+            ref: gridRef,
+            style: { position: 'relative', zIndex: 2, display: 'grid', gridTemplateColumns, rowGap: ROW_GAP, minWidth: 0, alignItems: 'stretch' },
+          }, ...laneNodes),
+          plan.bottomPad > 0 ? h('div', { key: 'bottom-pad', style: { height: plan.bottomPad } }) : null,
+          ...(currentGeo?.labels ?? []).map((label) => h('div', {
+            key: `edge-label-${label.edgeIndex}`, 'data-iui-diagram-edge-label': '1', 'data-iui-diagram-edge-index': String(label.edgeIndex),
             className: 'miopiik-diagram-edge-caption',
-            style: {
-              position: 'absolute',
-              left: measured ? `${arc.labelX}px` : `${Math.min(88, Math.max(12, (arc.labelX / 360) * 100))}%`,
-              top: `${arc.labelY}px`,
-              transform: 'translate(-50%, -50%)',
-            },
-          }, arc.label)),
-          h('div', { style: { position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${laneCount}, minmax(0, 1fr))`, gap: LANE_GAP, minWidth: 0 } },
-            ...lanes.map((lane, li) => h('div', { key: `lane-${li}`, 'data-iui-diagram-lane': String(li), className: 'miopiik-diagram-lane', style: { gap: GAP } },
-              h('div', { key: 'head', className: 'miopiik-diagram-lane-title' }, String(lane.props?.label ?? '')),
-              ...slots[li].map((child, si) => {
-                const cp = child.props ?? {}
-                const toneColor = (TONE_COLORS[cp.tone] ?? [null, C.text])[1]
-                const nodeWeight = weightOf(cp)
-                const nodeWeightStyle = nodeWeight === undefined ? undefined : WEIGHT_STYLE[nodeWeight]
-                return h('div', { key: `node-${si}`, 'data-iui-diagram-node': String(cp.id ?? ''), 'data-iui-weight': nodeWeightStyle === undefined ? undefined : nodeWeight, className: 'miopiik-diagram-node', style: { minHeight: PILL, borderStyle: cp.tone === 'accent' ? 'dashed' : 'solid', borderColor: cp.tone ? toneColor : C.border, color: cp.tone ? toneColor : C.text, ...(nodeWeightStyle ?? {}) } },
-                  h('div', { className: 'miopiik-diagram-node-title' }, String(cp.label ?? '')),
-                  String(cp.note ?? '') !== '' ? h('div', { className: 'miopiik-diagram-node-note' }, String(cp.note)) : null)
-              }),
-            )),
-          ),
-          needsDrop ? h('div', { key: 'drop', style: { height: 48 } }) : null,
+            style: { position: 'absolute', left: `${label.x}px`, top: `${label.y}px`, width: 'max-content', transform: 'translate(-50%, -50%)', zIndex: 3 },
+          }, label.text)),
+          ...(currentGeo?.badges ?? []).map((badge) => h('div', {
+            key: `edge-badge-${badge.edgeIndex}`, 'data-iui-diagram-edge-badge': String(badge.number), 'data-iui-diagram-edge-index': String(badge.edgeIndex),
+            className: 'miopiik-diagram-edge-badge',
+            style: { position: 'absolute', left: `${badge.x}px`, top: `${badge.y}px`, transform: 'translate(-50%, -50%)', zIndex: 3 },
+          }, String(badge.number))),
         )),
+        (currentGeo?.legend?.length ?? 0) > 0 ? h('div', { className: 'miopiik-diagram-legend', 'data-iui-diagram-legend': '1' },
+          ...currentGeo.legend.map((item) => h('span', { key: `legend-${item.number}`, 'data-iui-diagram-legend-item': String(item.number) }, `${item.number}. ${item.from} → ${item.to}：${item.label}`))) : null,
         sourceText !== '' ? h('div', { className: 'miopiik-chart-source' }, `来源：${sourceText}`) : null,
         ...notes.map((note, index) => h('div', { key: `note-${index}`, style: { fontSize: 10, color: C.muted } }, read(note.props?.text))),
       )

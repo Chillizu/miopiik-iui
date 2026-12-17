@@ -2716,107 +2716,400 @@ window.__ModuleLoader__.load({
     })()
     const DIAGRAM_GEO = (() => {
       /**
-       * 泳道图布线几何（纯函数，px 或逻辑坐标同构）。
+       * 泳道图的确定性正交布局。
        *
-       * 分工：renderer 只负责把 DOM 摆出来并（真实浏览器里）测出锚点矩形；
-       * 本文件拿到 anchors 后计算全部贝塞尔路径、箭头端点与标签坐标。
-       * 正向边走行内直接曲线；反向边统一走底部弧线——避开一切中间药丸、
-       * 与同对的正向边天然分离（虚线不再被实线盖住）。
+       * 分工：
+       *   planDiagram 只依赖拓扑（节点在哪一列/第几行、边连接谁）决定：
+       *   - 每条边是 同列上下 / 相邻列通道 / 同列跨行侧通道 / 跨多列底部走廊；
+       *   - 每个通道需要多少条竖向轨道、底部需要多少条横向轨道；
+       *   - 列间通道宽度和底部留白（足以放下标签/徽章）。
+       *   layoutDiagram 在浏览器量出节点、标题矩形之后，用同一份 plan 计算端口、
+       *   正交折线、标签/编号徽章位置；标签放不进通道时进入底部图例，而不是缩成窄竖条。
+       *
+       * 只画轴对齐线段，碰撞检测就是线段与矩形的精确比较，不再依赖贝塞尔采样。
        */
 
-      /** 同列（cx 相同）视为纵向连线；方向由 cy 决定。 */
-      const SAME_COLUMN_EPSILON = 0.5
+      const DIAGRAM_TRACK_STEP = 28
+      const DIAGRAM_BOTTOM_MARGIN = 20
+      const CHANNEL_MIN = 56
+      const TRACK_SPACING = 12
+      const PORT_GAP = 2
+      const LABEL_HEIGHT = 21
+      const BADGE_SIZE = 18
+
+      const widthOf = (text, size) => {
+        let width = 0
+        for (const char of String(text ?? '')) width += char.codePointAt(0) > 127 ? size * 1.18 : size * 0.64
+        return width + 10
+      }
+
+      /** 只按拓扑推断路由类型与轨道数量；不依赖 DOM 尺寸。 */
+      function planDiagram(edges, nodeMeta, laneCount) {
+        const gapTracks = new Array(Math.max(0, laneCount - 1)).fill(0)
+        let rightTracks = 0
+        let bottomCount = 0
+        const routes = []
+        for (let index = 0; index < edges.length; index += 1) {
+          const edge = edges[index]
+          const props = edge.props ?? {}
+          if (props.from === undefined || props.to === undefined || props.from === props.to) continue
+          const u = nodeMeta[props.from]
+          const v = nodeMeta[props.to]
+          if (u === undefined || v === undefined) continue
+          if (u.lane === v.lane) {
+            if (Math.abs(u.row - v.row) === 1) {
+              routes.push({
+                edgeIndex: index, kind: 'vertical',
+                sourceSide: u.row < v.row ? 'bottom' : 'top',
+                targetSide: u.row < v.row ? 'top' : 'bottom',
+              })
+              continue
+            }
+            let gap = u.lane < laneCount - 1 ? u.lane : u.lane - 1
+            if (gap < 0) {
+              const track = rightTracks
+              rightTracks += 1
+              routes.push({ edgeIndex: index, kind: 'side', right: true, track, sourceSide: 'right', targetSide: 'right' })
+            } else {
+              const track = gapTracks[gap]
+              gapTracks[gap] += 1
+              const side = gap === u.lane ? 'right' : 'left'
+              routes.push({ edgeIndex: index, kind: 'side', gap, track, sourceSide: side, targetSide: side })
+            }
+            continue
+          }
+          if (Math.abs(u.lane - v.lane) === 1) {
+            const gap = Math.min(u.lane, v.lane)
+            const track = gapTracks[gap]
+            gapTracks[gap] += 1
+            const forward = v.lane > u.lane
+            routes.push({
+              edgeIndex: index, kind: 'adjacent', gap, track,
+              sourceSide: forward ? 'right' : 'left',
+              targetSide: forward ? 'left' : 'right',
+            })
+            continue
+          }
+          const forward = v.lane > u.lane
+          const sourceGap = forward ? u.lane : u.lane - 1
+          const targetGap = forward ? v.lane - 1 : v.lane
+          const sourceTrack = gapTracks[sourceGap]
+          gapTracks[sourceGap] += 1
+          const targetTrack = gapTracks[targetGap]
+          gapTracks[targetGap] += 1
+          const bottomIndex = bottomCount
+          bottomCount += 1
+          routes.push({
+            edgeIndex: index, kind: 'bottom', sourceGap, targetGap, sourceTrack, targetTrack, bottomIndex,
+            sourceSide: forward ? 'right' : 'left',
+            targetSide: forward ? 'left' : 'right',
+          })
+        }
+        const channelWidths = gapTracks.map((count) => Math.max(CHANNEL_MIN, 20 + count * TRACK_SPACING))
+        const rightGutter = rightTracks === 0 ? 0 : Math.max(CHANNEL_MIN, 20 + rightTracks * TRACK_SPACING)
+        const bottomPad = bottomCount === 0 ? 0 : DIAGRAM_BOTTOM_MARGIN + bottomCount * DIAGRAM_TRACK_STEP + 8
+        return {
+          routes, channelTrackCounts: gapTracks, channelWidths, rightTrackCount: rightTracks,
+          rightGutter, bottomCount, bottomPad,
+        }
+      }
+
+      /** 取每个节点矩形、标题矩形和 anchors 之间的相对位置，做端口分配与正交布线。 */
+      function buildAnchors(anchors) {
+        const boxes = {}
+        for (const [id, anchor] of Object.entries(anchors)) {
+          if (anchor === null || typeof anchor !== 'object') continue
+          boxes[id] = {
+            left: anchor.cx - anchor.halfW, right: anchor.cx + anchor.halfW,
+            top: anchor.cy - anchor.halfH, bottom: anchor.cy + anchor.halfH,
+          }
+        }
+        return boxes
+      }
+
+      function lineSegments(points) {
+        const segments = []
+        for (let i = 1; i < points.length; i += 1) {
+          const a = points[i - 1]
+          const b = points[i]
+          if (Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01) continue
+          segments.push({
+            x1: Math.min(a.x, b.x), x2: Math.max(a.x, b.x),
+            y1: Math.min(a.y, b.y), y2: Math.max(a.y, b.y),
+            horizontal: Math.abs(a.y - b.y) < 0.01,
+            length: Math.abs(a.x - b.x) + Math.abs(a.y - b.y),
+          })
+        }
+        return segments
+      }
+
+      function simplify(points) {
+        const result = []
+        for (const point of points) {
+          if (result.length > 0) {
+            const previous = result[result.length - 1]
+            if (Math.abs(previous.x - point.x) < 0.01 && Math.abs(previous.y - point.y) < 0.01) continue
+          }
+          while (result.length >= 2) {
+            const a = result[result.length - 2]
+            const b = result[result.length - 1]
+            const collinearX = Math.abs(a.x - b.x) < 0.01 && Math.abs(b.x - point.x) < 0.01
+            const collinearY = Math.abs(a.y - b.y) < 0.01 && Math.abs(b.y - point.y) < 0.01
+            if (collinearX || collinearY) result.pop()
+            else break
+          }
+          result.push({ x: point.x, y: point.y })
+        }
+        return result
+      }
+
+      function roundedPath(points, radius = 5) {
+        const clean = simplify(points)
+        if (clean.length === 0) return ''
+        if (clean.length === 1) return `M ${clean[0].x.toFixed(1)},${clean[0].y.toFixed(1)}`
+        let d = `M ${clean[0].x.toFixed(1)},${clean[0].y.toFixed(1)}`
+        for (let i = 1; i < clean.length - 1; i += 1) {
+          const previous = clean[i - 1]
+          const current = clean[i]
+          const next = clean[i + 1]
+          const d1 = Math.hypot(current.x - previous.x, current.y - previous.y)
+          const d2 = Math.hypot(next.x - current.x, next.y - current.y)
+          const r = Math.min(radius, d1 / 2, d2 / 2)
+          const p1x = current.x - ((current.x - previous.x) / d1) * r
+          const p1y = current.y - ((current.y - previous.y) / d1) * r
+          const p2x = current.x + ((next.x - current.x) / d2) * r
+          const p2y = current.y + ((next.y - current.y) / d2) * r
+          d += ` L ${p1x.toFixed(1)},${p1y.toFixed(1)} Q ${current.x.toFixed(1)},${current.y.toFixed(1)} ${p2x.toFixed(1)},${p2y.toFixed(1)}`
+        }
+        const last = clean[clean.length - 1]
+        return d + ` L ${last.x.toFixed(1)},${last.y.toFixed(1)}`
+      }
+
+      function overlaps(a, b, pad = 0) {
+        return a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad
+      }
+
+      function segmentHitsBox(segment, box) {
+        if (segment.horizontal) {
+          return segment.y1 >= box.top && segment.y1 <= box.bottom
+            && segment.x2 >= box.left && segment.x1 <= box.right
+        }
+        return segment.x1 >= box.left && segment.x1 <= box.right
+          && segment.y2 >= box.top && segment.y1 <= box.bottom
+      }
 
       /**
-       * @param {Array} edges 校验后的 edge AST 节点
-       * @param {Object} anchors { [id]: { cx, cy, halfW, halfH } }，与 width/height 同坐标空间
-       * @param {number} laneWidth 单列宽度（同坐标空间），用于判断跨列正向边是否绕行
-       * @returns {{ arcs: Array<{ d, dashed, label, labelX, labelY }>, backwardDrop: number }}
-       *   backwardDrop：底部弧线需要的额外容器高度（0 表示没有反向边）
+       * 计算所有边和标签。anchors: id -> {cx,cy,halfW,halfH}（相对 wrap）；
+       * titles: 相对 wrap 的标题矩形；plan 必须是同一批节点/边的 planDiagram 结果。
        */
-      function diagramEdges(edges, anchors, laneWidth) {
-        const arcs = []
-        let backwardDrop = 0
-        const gap = 3
-        for (const edge of edges) {
-          const p = edge.props ?? {}
-          const a = anchors[p.from]
-          const b = anchors[p.to]
-          if (a === undefined || b === undefined || p.from === p.to) continue
-          const label = typeof p.label === 'string' && p.label.trim() !== '' ? p.label : null
-          const dashed = p.kind === 'dashed'
-          if (Math.abs(b.cx - a.cx) < SAME_COLUMN_EPSILON) {
-            const downward = b.cy >= a.cy
-            const sy = downward ? a.cy + a.halfH + gap : a.cy - a.halfH - gap
-            // 防塌陷守卫只对向下方向生效：向上连线的 ey 天然小于 sy
-            const ey = downward ? Math.max(b.cy - b.halfH - gap - 1, sy + 8) : b.cy + b.halfH + gap + 1
-            arcs.push({ d: `M ${a.cx},${sy} L ${b.cx},${ey}`, dashed, label, labelX: a.cx, labelY: (sy + ey) / 2 + (downward ? -7 : 13) })
-            continue
-          }
-          const forward = b.cx > a.cx
-          const dx = Math.sign(b.cx - a.cx)
-          const sx = a.cx + dx * (a.halfW + gap)
-          const ex = b.cx - dx * (b.halfW + gap + 1)
-          const sy = a.cy
-          const ey = b.cy
-          const sameRow = Math.abs(b.cy - a.cy) < 20
-          const spanLanes = Math.abs(b.cx - a.cx) / Math.max(1, laneWidth)
-          if (forward && !(sameRow && spanLanes > 1.5)) {
-            // 正向且不需要绕行：行内缓曲线
-            const c1x = sx + (ex - sx) * 0.25
-            const c2x = sx + (ex - sx) * 0.75
-            const labelY = sameRow ? Math.min(a.cy - a.halfH, b.cy - b.halfH) - 7 : (sy + ey) / 2 - 7
-            arcs.push({ d: `M ${sx},${sy} C ${c1x},${sy} ${c2x},${ey} ${ex},${ey}`, dashed, label, labelX: (sx + ex) / 2, labelY })
-            continue
-          }
-          // 反向边（或跨多列同行正向边）：统一走底部弧线。
-          // 取两端行底以下 40px 为弧顶参照，确保低于一切药丸；容器按需加高。
-          const yc = Math.max(a.cy, b.cy) + 40
-          if (yc + 4 > backwardDrop) backwardDrop = yc + 4
-          const c1x = sx + (ex - sx) * 0.2
-          const c2x = sx + (ex - sx) * 0.8
-          arcs.push({ d: `M ${sx},${sy} C ${c1x},${yc} ${c2x},${yc} ${ex},${ey}`, dashed, label, labelX: (sx + ex) / 2, labelY: yc + 13 })
+      function layoutDiagram({ edges, anchors, titles = [], nodeMeta, plan, width, gridBottom }) {
+        const nodeBoxes = buildAnchors(anchors)
+        const laneAnchor = []
+        for (const [id, anchor] of Object.entries(anchors)) {
+          const meta = nodeMeta[id]
+          if (meta === undefined || anchor === null || typeof anchor !== 'object') continue
+          if (laneAnchor[meta.lane] === undefined) laneAnchor[meta.lane] = anchor
         }
-        return { arcs, backwardDrop }
-      }
+        const pinX = (gap, track, count) => {
+          const left = laneAnchor[gap].cx + laneAnchor[gap].halfW
+          const right = laneAnchor[gap + 1].cx - laneAnchor[gap + 1].halfW
+          const usable = Math.max(0, right - left - 16)
+          return left + 8 + (usable * (track + 1)) / (count + 1)
+        }
+        let lastLane = -1
+        for (const meta of Object.values(nodeMeta)) if (meta !== undefined) lastLane = Math.max(lastLane, meta.lane)
+        const rightX = (track, count) => {
+          const last = laneAnchor[lastLane]
+          const left = last.cx + last.halfW
+          const usable = Math.max(0, width - left - 16)
+          return left + 8 + (usable * (track + 1)) / (count + 1)
+        }
+        const getTrackX = (route) => {
+          if (route.right === true) return rightX(route.track, plan.rightTrackCount)
+          return pinX(route.gap ?? route.sourceGap, route.track ?? route.sourceTrack, plan.channelTrackCounts[route.gap ?? route.sourceGap])
+        }
 
-      /** Fit edge captions into the canvas and give nearby captions separate rows where space permits. */
-      function placeDiagramCaptions(arcs, width, height) {
-        const placed = []
-        const maxWidth = Math.max(1, Math.min(120, width * 0.33))
-        return arcs.map((arc) => {
-          if (arc.label === null) return arc
-          const textWidth = [...arc.label.slice(0, 160)].reduce((total, char) => total + (char.charCodeAt(0) < 128 ? 6 : 10), 0)
-          const halfWidth = Math.min(textWidth, maxWidth) / 2
-          const halfHeight = Math.min(height / 2, Math.ceil(textWidth / maxWidth) * 6.5)
-          const labelX = Math.min(width - halfWidth, Math.max(halfWidth, arc.labelX))
-          const limitY = (y) => Math.min(height - halfHeight, Math.max(halfHeight, y))
-          const step = 2 * halfHeight + 3
-          const choices = [0, -step, step, -2 * step, 2 * step].map((offset) => limitY(arc.labelY + offset))
-          const collision = (y) => placed.some((box) => Math.abs(box.x - labelX) < box.halfWidth + halfWidth + 2
-            && Math.abs(box.y - y) < box.halfHeight + halfHeight + 2)
-          const labelY = choices.find((y) => !collision(y)) ?? choices[0]
-          placed.push({ x: labelX, y: labelY, halfWidth, halfHeight })
-          return { ...arc, labelX, labelY }
-        })
-      }
-
-      /** 近似锚点（无实测环境用）：等宽列中心 + 定高药丸。 */
-      function diagramFallbackAnchors(slots, laneCount, head, pill, gap) {
-        const anchors = {}
-        slots.forEach((laneNodes, li) => {
-          laneNodes.forEach((node, si) => {
-            anchors[node.props?.id] = {
-              cx: ((li + 0.5) / laneCount) * 360,
-              cy: head + si * (pill + gap) + pill / 2,
-              halfW: 40,
-              halfH: pill / 2,
-            }
+        // ---- 端口分配：同一面的多个端点按对端位置排序并均匀分布 ----
+        const requests = new Map()
+        const addRequest = (route, end, nodeId, side) => {
+          const edge = edges[route.edgeIndex]
+          const otherId = end === 'from' ? edge.props.to : edge.props.from
+          const other = anchors[otherId]
+          if (other === undefined) return
+          const key = `${nodeId}|${side}`
+          if (!requests.has(key)) requests.set(key, [])
+          requests.get(key).push({
+            nodeId, side, edgeIndex: route.edgeIndex, end,
+            sortKey: side === 'left' || side === 'right' ? other.cy : other.cx,
           })
-        })
-        return anchors
+        }
+        for (const route of plan.routes) {
+          const edge = edges[route.edgeIndex]
+          if (edge === undefined) continue
+          addRequest(route, 'from', edge.props.from, route.sourceSide)
+          addRequest(route, 'to', edge.props.to, route.targetSide)
+        }
+        const ports = new Map()
+        for (const list of requests.values()) {
+          list.sort((a, b) => a.sortKey - b.sortKey || a.edgeIndex - b.edgeIndex)
+          const anchor = anchors[list[0].nodeId]
+          const horizontal = list[0].side === 'left' || list[0].side === 'right'
+          const faceLength = horizontal ? anchor.halfH * 2 : anchor.halfW * 2
+          const usable = Math.max(0, faceLength - 18)
+          const span = Math.min(usable, Math.max(0, (list.length - 1) * 12))
+          for (let i = 0; i < list.length; i += 1) {
+            const request = list[i]
+            const offset = list.length === 1 ? 0 : -span / 2 + (span * i) / (list.length - 1)
+            let x = anchor.cx
+            let y = anchor.cy
+            if (request.side === 'top') { x += offset; y -= anchor.halfH + PORT_GAP }
+            else if (request.side === 'bottom') { x += offset; y += anchor.halfH + PORT_GAP }
+            else if (request.side === 'left') { x -= anchor.halfW + PORT_GAP; y += offset }
+            else { x += anchor.halfW + PORT_GAP; y += offset }
+            ports.set(`${request.edgeIndex}:${request.end}`, { x, y })
+          }
+        }
+
+        // ---- 正交路径 ----
+        const paths = []
+        const segmentsByEdge = new Map()
+        const arrowBoxes = []
+        const totalHeight = gridBottom + plan.bottomPad
+        for (const route of plan.routes) {
+          const edge = edges[route.edgeIndex]
+          if (edge === undefined) continue
+          const source = ports.get(`${route.edgeIndex}:from`)
+          const target = ports.get(`${route.edgeIndex}:to`)
+          if (source === undefined || target === undefined) continue
+          let points
+          if (route.kind === 'vertical') {
+            const middleY = (source.y + target.y) / 2
+            points = Math.abs(source.x - target.x) < 0.01
+              ? [source, target]
+              : [source, { x: source.x, y: middleY }, { x: target.x, y: middleY }, target]
+          } else if (route.kind === 'adjacent' || route.kind === 'side') {
+            const trackX = getTrackX(route)
+            points = [source, { x: trackX, y: source.y }, { x: trackX, y: target.y }, target]
+          } else {
+            const sourceX = getTrackX(route)
+            const targetX = route.sourceGap === route.targetGap && route.sourceTrack === route.targetTrack
+              ? sourceX
+              : pinX(route.targetGap, route.targetTrack, plan.channelTrackCounts[route.targetGap])
+            const bottomY = gridBottom + DIAGRAM_BOTTOM_MARGIN + route.bottomIndex * DIAGRAM_TRACK_STEP
+            points = [source, { x: sourceX, y: source.y }, { x: sourceX, y: bottomY }, { x: targetX, y: bottomY }, { x: targetX, y: target.y }, target]
+          }
+          const clean = simplify(points)
+          const segments = lineSegments(clean)
+          segmentsByEdge.set(route.edgeIndex, segments)
+          const d = roundedPath(points, 5)
+          const dashed = edge.props?.kind === 'dashed'
+          paths.push({ edgeIndex: route.edgeIndex, d, dashed, points: clean, segments, label: edge.props?.label ?? null })
+          arrowBoxes.push({
+            left: target.x - 7, right: target.x + 7, top: target.y - 7, bottom: target.y + 7,
+          })
+        }
+
+        // ---- 障碍物 ----
+        const nodeObstacles = Object.values(nodeBoxes)
+        const titleObstacles = titles.map((title) => ({ ...title }))
+        const placedBoxes = []
+        const boxFree = (box, ownEdgeIndex) => {
+          if (box.left < 2 || box.top < 2 || box.right > width - 2 || box.bottom > totalHeight - 2) return false
+          for (const node of nodeObstacles) if (overlaps(box, node, 2)) return false
+          for (const title of titleObstacles) if (overlaps(box, title, 2)) return false
+          for (const placed of placedBoxes) if (overlaps(box, placed, 2)) return false
+          for (const arrow of arrowBoxes) if (overlaps(box, arrow, 1)) return false
+          for (const path of paths) {
+            if (path.edgeIndex === ownEdgeIndex) continue
+            for (const segment of path.segments) if (segmentHitsBox(segment, box)) return false
+          }
+          return true
+        }
+        const candidatesFor = (route, boxWidth, boxHeight) => {
+          const path = paths.find((item) => item.edgeIndex === route.edgeIndex)
+          const points = path?.points ?? []
+          const segments = []
+          for (let i = 1; i < points.length; i += 1) {
+            const a = points[i - 1]
+            const b = points[i]
+            segments.push({
+              horizontal: Math.abs(a.y - b.y) < 0.01,
+              min: Math.abs(a.y - b.y) < 0.01 ? Math.min(a.x, b.x) : Math.min(a.y, b.y),
+              max: Math.abs(a.y - b.y) < 0.01 ? Math.max(a.x, b.x) : Math.max(a.y, b.y),
+              fixed: Math.abs(a.y - b.y) < 0.01 ? a.y : a.x,
+              length: Math.abs(a.x - b.x) + Math.abs(a.y - b.y),
+            })
+          }
+          segments.sort((a, b) => b.length - a.length)
+          const candidates = []
+          for (const segment of segments) {
+            if (segment.max - segment.min < 1) continue
+            for (const fraction of [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9]) {
+              const value = segment.min + (segment.max - segment.min) * fraction
+              if (segment.horizontal) {
+                candidates.push({ x: value, y: segment.fixed - (boxHeight / 2 + 8) })
+                candidates.push({ x: value, y: segment.fixed + (boxHeight / 2 + 8) })
+                candidates.push({ x: value, y: segment.fixed })
+              } else {
+                candidates.push({ x: segment.fixed + boxWidth / 2 + 8, y: value })
+                candidates.push({ x: segment.fixed - boxWidth / 2 - 8, y: value })
+                candidates.push({ x: segment.fixed, y: value })
+              }
+            }
+          }
+          return candidates
+        }
+        const boxAt = (center, w, h) => ({ left: center.x - w / 2, right: center.x + w / 2, top: center.y - h / 2, bottom: center.y + h / 2 })
+
+        // ---- 内联标签：只放单行、带底色的短标签；其余进入图例 ----
+        const labels = []
+        const legend = []
+        const badges = []
+        const routesByEdge = new Map(plan.routes.map((route) => [route.edgeIndex, route]))
+        for (const route of plan.routes) {
+          const edge = edges[route.edgeIndex]
+          if (edge === undefined) continue
+          const label = typeof edge.props?.label === 'string' && edge.props.label.trim() !== '' ? edge.props.label : null
+          if (label === null) continue
+          const w = widthOf(label, 11)
+          const h = LABEL_HEIGHT
+          const candidates = candidatesFor(route, w, h)
+          const chosen = candidates.find((center) => boxFree(boxAt(center, w, h), route.edgeIndex))
+          if (chosen !== undefined) {
+            const box = boxAt(chosen, w, h)
+            labels.push({ edgeIndex: route.edgeIndex, text: label, x: chosen.x, y: chosen.y, w, h })
+            placedBoxes.push(box)
+          }
+        }
+        // 编号徽章 + 底部图例
+        let nextNumber = 0
+        for (const route of plan.routes) {
+          const edge = edges[route.edgeIndex]
+          if (edge === undefined) continue
+          const label = typeof edge.props?.label === 'string' && edge.props.label.trim() !== '' ? edge.props.label : null
+          if (label === null) continue
+          if (labels.some((item) => item.edgeIndex === route.edgeIndex)) continue
+          nextNumber += 1
+          const candidates = candidatesFor(route, BADGE_SIZE, BADGE_SIZE)
+          const chosen = candidates.find((center) => boxFree(boxAt(center, BADGE_SIZE, BADGE_SIZE), route.edgeIndex))
+          const fallback = chosen ?? candidates[0]
+          if (fallback === undefined) continue
+          const box = boxAt(fallback, BADGE_SIZE, BADGE_SIZE)
+          badges.push({ edgeIndex: route.edgeIndex, number: nextNumber, x: fallback.x, y: fallback.y, size: BADGE_SIZE })
+          placedBoxes.push(box)
+          const fromMeta = nodeMeta[edge.props.from]
+          const toMeta = nodeMeta[edge.props.to]
+          const fromLabel = fromMeta?.label || edge.props.from
+          const toLabel = toMeta?.label || edge.props.to
+          legend.push({ number: nextNumber, from: fromLabel, to: toLabel, label })
+        }
+        // 公共 API 保持 name-compatible 的回退：带图例的边不重复渲染 caption。
+        return {
+          paths, arcs: paths.map((path) => ({ d: path.d, dashed: path.dashed, label: null })),
+          labels, badges, legend, height: totalHeight,
+        }
       }
-      return { diagramEdges, diagramFallbackAnchors, placeDiagramCaptions }
+      return { planDiagram, layoutDiagram }
     })()
     const DRAWING_LABEL_LAYOUT = (() => {
       const LABEL_GAP = 2
@@ -4451,18 +4744,14 @@ window.__ModuleLoader__.load({
     }
 
     function IuiDiagram({ item, resolve, resolveText, visible, weight }) {
-      // Measure the actual diagram canvas so connectors follow layout and text wrapping.
       const props = item.props ?? {}
       const str = (value) => (value === undefined || value === null ? '' : String(value))
-      // 文本类属性走字面量回退解析；diagram 子树的 label/note 与主树同一套规则。
       const read = (value) => str(resolveText === undefined ? resolve(value) : resolveText(value))
       const kids = Array.isArray(item.children) ? item.children : []
       const lanes = []
       const notes = []
       const edges = []
       const freeNodes = []
-      // 先过滤子树：隐藏 node 不进入布局/布线，引用隐藏 node 的 edge 一并跳过，
-      // 隐藏 lane 若仍有可见 node 则忽略其分组（节点并入首列），无可见节点的列整列去掉。
       for (const child of kids) {
         if (child.type === 'lane') {
           const laneVisible = visible(child)
@@ -4471,28 +4760,14 @@ window.__ModuleLoader__.load({
             .filter((laneChild) => laneChild?.type === 'node' && visible(laneChild))
             .map((laneChild) => ({
               ...laneChild,
-              props: {
-                ...(laneChild.props ?? {}),
-                label: read(laneChild.props?.label),
-                note: read(laneChild.props?.note),
-              },
+              props: { ...(laneChild.props ?? {}), label: read(laneChild.props?.label), note: read(laneChild.props?.note) },
             }))
-          if (!laneVisible) {
-            freeNodes.push(...visibleNodes)
-            continue
-          }
+          if (!laneVisible) { freeNodes.push(...visibleNodes); continue }
           if (visibleNodes.length === 0) continue
           lanes.push({ ...child, props: { ...(child.props ?? {}), label: read(child.props?.label) }, children: visibleNodes })
         } else if (child.type === 'node') {
           if (!visible(child)) continue
-          freeNodes.push({
-            ...child,
-            props: {
-              ...(child.props ?? {}),
-              label: read(child.props?.label),
-              note: read(child.props?.note),
-            },
-          })
+          freeNodes.push({ ...child, props: { ...(child.props ?? {}), label: read(child.props?.label), note: read(child.props?.note) } })
         } else if (child.type === 'edge') {
           if (!visible(child)) continue
           edges.push({ ...child, props: { ...(child.props ?? {}), label: read(child.props?.label) } })
@@ -4507,25 +4782,28 @@ window.__ModuleLoader__.load({
       const liveEdges = edges.filter((edge) => visibleIds.has(edge.props?.from) && visibleIds.has(edge.props?.to))
       const laneCount = Math.max(1, lanes.length)
       const PILL = 44
-      const GAP = 20
-      const HEAD = 36
-      const LANE_GAP = 22
-      const minWidth = laneCount * 100 + (laneCount - 1) * LANE_GAP
+      const ROW_GAP = 28
       const slots = lanes.map((lane) => (Array.isArray(lane.children) ? lane.children.filter((child) => child.type === 'node') : []))
-      const maxSlots = Math.max(1, ...slots.map((slot) => slot.length))
-      const laneOf = {}
-      const rowOf = {}
-      slots.forEach((laneNodes, li) => laneNodes.forEach((node, si) => { laneOf[node.props?.id] = li; rowOf[node.props?.id] = si }))
-      // 反向边（或多列同行正向跳跃）统一走底部弧线：静态判定即可，提前留出底部空间
-      const needsDrop = liveEdges.some((edge) => {
-        const f = laneOf[edge.props?.from]
-        const t = laneOf[edge.props?.to]
-        if (f === undefined || t === undefined) return false
-        if (f > t) return true
-        return f < t && Math.abs(f - t) > 1 && rowOf[edge.props?.from] === rowOf[edge.props?.to]
+      const nodeMeta = Object.create(null)
+      lanes.forEach((lane, li) => {
+        slots[li].forEach((node, si) => {
+          const id = node.props?.id
+          if (typeof id !== 'string') return
+          nodeMeta[id] = { lane: li, row: si, laneLength: slots[li].length, label: String(node.props?.label ?? '') }
+        })
       })
+      const plan = DIAGRAM_GEO.planDiagram(liveEdges, nodeMeta, laneCount)
+      const gridColumns = []
+      for (let li = 0; li < laneCount; li += 1) {
+        gridColumns.push('minmax(100px, 1fr)')
+        if (li < laneCount - 1) gridColumns.push(`${plan.channelWidths[li]}px`)
+      }
+      if (plan.rightGutter > 0) gridColumns.push(`${plan.rightGutter}px`)
+      const gridTemplateColumns = gridColumns.join(' ')
+      const minWidth = laneCount * 100 + plan.channelWidths.reduce((total, value) => total + value, 0) + plan.rightGutter
       const viewportRef = React.useRef(null)
       const wrapRef = React.useRef(null)
+      const gridRef = React.useRef(null)
       const markerId = 'miopiik-arrow-' + React.useId().replace(/[^A-Za-z0-9_-]/gu, '')
       const [geo, setGeo] = React.useState(null)
       const geometryKey = JSON.stringify([
@@ -4533,92 +4811,134 @@ window.__ModuleLoader__.load({
         liveEdges.map(({ props: edge }) => [edge.from, edge.to, edge.label, edge.kind]),
       ])
       React.useLayoutEffect(() => {
-        const root = wrapRef.current
+        const wrap = wrapRef.current
         const viewport = viewportRef.current
-        if (root === null || typeof root.querySelectorAll !== 'function') return
-        const nodes = [...root.querySelectorAll('[data-iui-diagram-node]')]
+        const grid = gridRef.current
+        if (wrap === null || typeof wrap.querySelectorAll !== 'function') return
+        let cancelled = false
+        const quantize = (value) => Math.round(value * 2) / 2
         const measure = () => {
-          const rootRect = root.getBoundingClientRect()
-          if (rootRect.width === 0 || rootRect.height === 0) return
+          if (cancelled || wrap === null) return
+          const wrapRect = wrap.getBoundingClientRect()
+          if (wrapRect.width === 0 || wrapRect.height === 0 || grid === null) return
+          const gridRect = grid.getBoundingClientRect()
           const anchors = Object.create(null)
-          for (const el of nodes) {
-            const r = el.getBoundingClientRect()
-            anchors[el.getAttribute('data-iui-diagram-node')] = { cx: r.left - rootRect.left + r.width / 2, cy: r.top - rootRect.top + r.height / 2, halfW: r.width / 2, halfH: r.height / 2 }
+          for (const el of wrap.querySelectorAll('[data-iui-diagram-node]')) {
+            const id = el.getAttribute('data-iui-diagram-node')
+            const rect = el.getBoundingClientRect()
+            if (id === null) continue
+            anchors[id] = {
+              cx: rect.left - wrapRect.left + rect.width / 2,
+              cy: rect.top - wrapRect.top + rect.height / 2,
+              halfW: rect.width / 2,
+              halfH: rect.height / 2,
+            }
           }
-          const { arcs } = DIAGRAM_GEO.diagramEdges(liveEdges, anchors, rootRect.width / laneCount)
-          const overflow = viewport !== null && rootRect.width > viewport.clientWidth + 1
-          const next = { width: rootRect.width, height: rootRect.height, arcs: DIAGRAM_GEO.placeDiagramCaptions(arcs, rootRect.width, rootRect.height), overflow }
-          const signature = JSON.stringify(next)
-          setGeo((prev) => (prev !== null && prev.signature === signature ? prev : { ...next, signature }))
+          const titles = [...wrap.querySelectorAll('.miopiik-diagram-lane-title')].map((el) => {
+            const rect = el.getBoundingClientRect()
+            return { left: rect.left - wrapRect.left, right: rect.right - wrapRect.left, top: rect.top - wrapRect.top, bottom: rect.bottom - wrapRect.top }
+          })
+          const layout = DIAGRAM_GEO.layoutDiagram({
+            edges: liveEdges, anchors, titles, nodeMeta, plan,
+            width: wrapRect.width, gridBottom: gridRect.bottom - wrapRect.top,
+          })
+          const overflow = viewport !== null && wrapRect.width > viewport.clientWidth + 1
+          const next = { ...layout, width: wrapRect.width, overflow, key: geometryKey }
+          next.signature = JSON.stringify({
+            w: quantize(wrapRect.width), h: quantize(layout.height), overflow,
+            paths: layout.paths.map((path) => [path.edgeIndex, path.d]),
+            labels: layout.labels.map((label) => [label.edgeIndex, quantize(label.x), quantize(label.y), label.w, label.h]),
+            badges: layout.badges.map((badge) => [badge.edgeIndex, badge.number, quantize(badge.x), quantize(badge.y)]),
+            legend: layout.legend.map((item) => [item.number, item.from, item.to, item.label]),
+          })
+          setGeo((previous) => previous !== null && previous.signature === next.signature && previous.key === next.key ? previous : next)
         }
         measure()
-        if (typeof ResizeObserver === 'undefined') return
+        if (typeof ResizeObserver === 'undefined') return () => { cancelled = true }
         const observer = new ResizeObserver(measure)
-        observer.observe(root)
+        observer.observe(wrap)
+        observer.observe(grid)
         if (viewport !== null) observer.observe(viewport)
-        for (const node of nodes) observer.observe(node)
-        return () => observer.disconnect()
+        for (const el of wrap.querySelectorAll('[data-iui-diagram-node], .miopiik-diagram-lane-title')) observer.observe(el)
+        if (typeof document !== 'undefined' && document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+          document.fonts.ready.then(() => { if (!cancelled) measure() }).catch(() => {})
+        }
+        return () => { cancelled = true; observer.disconnect() }
       }, [geometryKey])
-      const rowsHeight = HEAD + maxSlots * PILL + Math.max(0, maxSlots - 1) * GAP + (needsDrop ? 48 : 0)
-      const measured = geo !== null
-      const anchors = measured ? null : DIAGRAM_GEO.diagramFallbackAnchors(slots, laneCount, HEAD, PILL, GAP)
-      const layout = measured ? { arcs: geo.arcs } : DIAGRAM_GEO.diagramEdges(liveEdges, anchors, 360 / laneCount)
-      const svgWidth = measured ? geo.width : 360
-      const svgHeight = measured ? geo.height : rowsHeight
-      const markerSize = measured ? 7 : 6
+      const currentGeo = geo !== null && geo.key === geometryKey ? geo : null
+      const measured = currentGeo !== null
+      const svgWidth = measured ? currentGeo.width : 0
+      const svgHeight = measured ? currentGeo.height : 0
       const titleText = read(props.title)
       const sourceText = read(props.source)
       const weightStyle = weight !== undefined ? WEIGHT_STYLE[weight] : undefined
+      const laneNodes = lanes.flatMap((lane, li) => [
+        h('div', {
+          key: `lane-title-${li}`, 'data-iui-diagram-lane': String(li), className: 'miopiik-diagram-lane',
+          style: { gridColumn: String(li * 2 + 1), gridRow: '1', minWidth: 0 },
+        }, h('div', { className: 'miopiik-diagram-lane-title' }, String(lane.props?.label ?? ''))),
+        ...slots[li].map((child, si) => {
+          const cp = child.props ?? {}
+          const toneColor = (TONE_COLORS[cp.tone] ?? [null, C.text])[1]
+          const nodeWeight = weightOf(cp)
+          const nodeWeightStyle = nodeWeight === undefined ? undefined : WEIGHT_STYLE[nodeWeight]
+          return h('div', {
+            key: `lane-${li}-node-${si}`, 'data-iui-diagram-node': String(cp.id ?? ''), 'data-iui-weight': nodeWeightStyle === undefined ? undefined : nodeWeight,
+            className: 'miopiik-diagram-node',
+            style: {
+              gridColumn: String(li * 2 + 1), gridRow: String(si + 2), minHeight: PILL,
+              borderStyle: cp.tone === 'accent' ? 'dashed' : 'solid', borderColor: cp.tone ? toneColor : C.border,
+              color: cp.tone ? toneColor : C.text, ...(nodeWeightStyle ?? {}),
+            },
+          },
+            h('div', { className: 'miopiik-diagram-node-title' }, String(cp.label ?? '')),
+            String(cp.note ?? '') !== '' ? h('div', { className: 'miopiik-diagram-node-note' }, String(cp.note)) : null)
+        }),
+      ])
       return h(
         'div',
         { className: 'miopiik-enter', 'data-iui-diagram': String(lanes.length), 'data-iui-weight': weightStyle === undefined ? undefined : weight, style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, ...(weightStyle ?? {}) } },
         titleText === '' ? null : h('div', { className: 'miopiik-diagram-title' }, titleText),
         h('div', {
           ref: viewportRef, className: 'miopiik-diagram-scroll',
-          'data-iui-diagram-overflow': geo?.overflow === true ? 'true' : undefined,
-          tabIndex: geo?.overflow === true ? 0 : undefined,
-          role: geo?.overflow === true ? 'region' : undefined,
-          'aria-label': geo?.overflow === true ? `${titleText || '关系图'}，可横向滚动` : undefined,
+          'data-iui-diagram-overflow': currentGeo?.overflow === true ? 'true' : undefined,
+          tabIndex: currentGeo?.overflow === true ? 0 : undefined,
+          role: currentGeo?.overflow === true ? 'region' : undefined,
+          'aria-label': currentGeo?.overflow === true ? `${titleText || '关系图'}，可横向滚动` : undefined,
         }, h('div', { ref: wrapRef, style: { position: 'relative', width: '100%', minWidth } },
           h('svg', {
             viewBox: `0 0 ${svgWidth} ${svgHeight}`,
-            preserveAspectRatio: measured ? undefined : 'none',
             role: 'img',
             'aria-label': titleText === '' ? `泳道图，${liveEdges.length} 条连线` : `${titleText}，${liveEdges.length} 条连线`,
-            style: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' },
+            style: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none', zIndex: 1 },
           },
             h('defs', { key: 'defs' },
-              h('marker', { key: markerId, id: markerId, viewBox: `0 0 ${markerSize} ${markerSize}`, refX: markerSize - 0.5, refY: markerSize / 2, markerWidth: markerSize, markerHeight: markerSize, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' },
-                h('path', { d: `M0,0 L${markerSize},${markerSize / 2} L0,${markerSize} z`, fill: C.muted }))),
-            ...layout.arcs.map((arc, index) => h('path', { key: `edge-${index}`, d: arc.d, fill: 'none', stroke: C.muted, strokeWidth: 1.2, markerEnd: `url(#${markerId})`, strokeDasharray: arc.dashed ? '4 3' : undefined })),
+              h('marker', { key: markerId, id: markerId, viewBox: '0 0 7 7', refX: 6.5, refY: 3.5, markerWidth: 7, markerHeight: 7, markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' },
+                h('path', { d: 'M0,0 L7,3.5 L0,7 z', fill: C.muted }))),
+            ...(currentGeo?.paths ?? []).map((path) => h('path', {
+              key: `edge-${path.edgeIndex}`, 'data-iui-diagram-edge-index': String(path.edgeIndex),
+              d: path.d, fill: 'none', stroke: C.muted, strokeWidth: 1.2,
+              markerEnd: `url(#${markerId})`, strokeDasharray: path.dashed ? '4 3' : undefined,
+            })),
           ),
-          ...layout.arcs.map((arc, index) => arc.label === null ? null : h('div', {
-            key: `edge-label-${index}`,
-            'data-iui-diagram-edge-label': '1',
+          h('div', {
+            ref: gridRef,
+            style: { position: 'relative', zIndex: 2, display: 'grid', gridTemplateColumns, rowGap: ROW_GAP, minWidth: 0, alignItems: 'stretch' },
+          }, ...laneNodes),
+          plan.bottomPad > 0 ? h('div', { key: 'bottom-pad', style: { height: plan.bottomPad } }) : null,
+          ...(currentGeo?.labels ?? []).map((label) => h('div', {
+            key: `edge-label-${label.edgeIndex}`, 'data-iui-diagram-edge-label': '1', 'data-iui-diagram-edge-index': String(label.edgeIndex),
             className: 'miopiik-diagram-edge-caption',
-            style: {
-              position: 'absolute',
-              left: measured ? `${arc.labelX}px` : `${Math.min(88, Math.max(12, (arc.labelX / 360) * 100))}%`,
-              top: `${arc.labelY}px`,
-              transform: 'translate(-50%, -50%)',
-            },
-          }, arc.label)),
-          h('div', { style: { position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${laneCount}, minmax(0, 1fr))`, gap: LANE_GAP, minWidth: 0 } },
-            ...lanes.map((lane, li) => h('div', { key: `lane-${li}`, 'data-iui-diagram-lane': String(li), className: 'miopiik-diagram-lane', style: { gap: GAP } },
-              h('div', { key: 'head', className: 'miopiik-diagram-lane-title' }, String(lane.props?.label ?? '')),
-              ...slots[li].map((child, si) => {
-                const cp = child.props ?? {}
-                const toneColor = (TONE_COLORS[cp.tone] ?? [null, C.text])[1]
-                const nodeWeight = weightOf(cp)
-                const nodeWeightStyle = nodeWeight === undefined ? undefined : WEIGHT_STYLE[nodeWeight]
-                return h('div', { key: `node-${si}`, 'data-iui-diagram-node': String(cp.id ?? ''), 'data-iui-weight': nodeWeightStyle === undefined ? undefined : nodeWeight, className: 'miopiik-diagram-node', style: { minHeight: PILL, borderStyle: cp.tone === 'accent' ? 'dashed' : 'solid', borderColor: cp.tone ? toneColor : C.border, color: cp.tone ? toneColor : C.text, ...(nodeWeightStyle ?? {}) } },
-                  h('div', { className: 'miopiik-diagram-node-title' }, String(cp.label ?? '')),
-                  String(cp.note ?? '') !== '' ? h('div', { className: 'miopiik-diagram-node-note' }, String(cp.note)) : null)
-              }),
-            )),
-          ),
-          needsDrop ? h('div', { key: 'drop', style: { height: 48 } }) : null,
+            style: { position: 'absolute', left: `${label.x}px`, top: `${label.y}px`, width: 'max-content', transform: 'translate(-50%, -50%)', zIndex: 3 },
+          }, label.text)),
+          ...(currentGeo?.badges ?? []).map((badge) => h('div', {
+            key: `edge-badge-${badge.edgeIndex}`, 'data-iui-diagram-edge-badge': String(badge.number), 'data-iui-diagram-edge-index': String(badge.edgeIndex),
+            className: 'miopiik-diagram-edge-badge',
+            style: { position: 'absolute', left: `${badge.x}px`, top: `${badge.y}px`, transform: 'translate(-50%, -50%)', zIndex: 3 },
+          }, String(badge.number))),
         )),
+        (currentGeo?.legend?.length ?? 0) > 0 ? h('div', { className: 'miopiik-diagram-legend', 'data-iui-diagram-legend': '1' },
+          ...currentGeo.legend.map((item) => h('span', { key: `legend-${item.number}`, 'data-iui-diagram-legend-item': String(item.number) }, `${item.number}. ${item.from} → ${item.to}：${item.label}`))) : null,
         sourceText !== '' ? h('div', { className: 'miopiik-chart-source' }, `来源：${sourceText}`) : null,
         ...notes.map((note, index) => h('div', { key: `note-${index}`, style: { fontSize: 10, color: C.muted } }, read(note.props?.text))),
       )
@@ -5859,7 +6179,7 @@ window.__ModuleLoader__.load({
  * MiOpIIk IUI — the plugin's own page: Plugins → Installed → MiOpIIk IUI.
  *
  * The render preference is browser-local. Prompt generation is a Host setting.
- * Both appear with the live preview on the same plugin page.
+ * Both appear on the same plugin page, with no demo or sample source.
  * Trusted plugin chrome only: theme tokens, no gradients, no fake switches.
  */
 const IUI_PREF_KEY = 'miopiik.markdownEmbeds'
@@ -5878,17 +6198,6 @@ const IUI_ENCOURAGEMENT_HINTS = {
   eager: '积极 · 更偏好视觉表达，有可比较的关系就主动配界面',
 }
 
-const IUI_PREVIEW_ML = `<ui title="活动概览" fallback="7 日活跃 1,248；30 日活跃 4,826">
-  <state name="v" value='{"range":{"total":"1,248","change":"+12.6%","points":[["一",92],["二",118],["三",105],["四",148],["五",167],["六",191],["日",220]]},"detail":true,"q":""}'/>
-  <column>
-    <metric label="活跃访问" value="$state.v.range.total" unit="次" delta="$state.v.range.change"/>
-    <segmented bind="$state.v.range" options='[{"label":"近 7 天","value":{"total":"1,248","change":"+12.6%","points":[["一",92],["二",118],["三",105],["四",148],["五",167],["六",191],["日",220]]}},{"label":"近 30 天","value":{"total":"4,826","change":"+8.3%","points":[["第1周",940],["第2周",1080],["第3周",1275],["第4周",1531]]}}]'/>
-    <chart kind="line" series="$state.v.range.points" source="虚构演示数据"/>
-    <toggle label="明细表" bind="$state.v.detail"/>
-    <input bind="$state.v.q" placeholder="过滤渠道…"/>
-    <table columns='["渠道","活跃"]' rows='[["Web 客户端",742],["CLI",331],["API",175]]' caption="虚构演示数据" filter="$state.v.q" when="$state.v.detail"/>
-  </column>
-</ui>`
 function iuiIsEnabled() {
   try { return localStorage.getItem(IUI_PREF_KEY) !== '0' } catch { return true }
 }
@@ -5905,8 +6214,6 @@ const IUI_PAGE = {
     width: '100%', minWidth: 0, boxSizing: 'border-box',
     color: 'var(--dsw-alias-label-primary)', fontFamily: 'inherit',
   },
-  section: { display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 },
-  title: { margin: 0, fontSize: 13, fontWeight: 500, lineHeight: '18px' },
   hint: {
     margin: 0, fontSize: 12, lineHeight: '18px',
     color: 'var(--dsw-alias-label-tertiary)', overflowWrap: 'anywhere',
@@ -5922,12 +6229,6 @@ const IUI_PAGE = {
     display: 'flex', gap: 10, flexWrap: 'wrap',
     fontSize: 11.5, lineHeight: '16px',
     color: 'var(--dsw-alias-label-tertiary)',
-  },
-  preview: {
-    border: '.5px solid var(--dsw-alias-border-l4)',
-    borderRadius: 'var(--dsw-radius-lg)',
-    background: 'var(--dsw-alias-bg-layer-1)',
-    padding: '12px clamp(9px, 2vw, 17px)', minHeight: 142, minWidth: 0, overflow: 'hidden',
   },
 }
 
@@ -6095,23 +6396,6 @@ function IuiPluginPage({ formSource }) {
     formSource === null ? null : h(IuiEnhancedPromptSetting, { formSource }),
     formSource === null ? null : h(IuiEncouragementSetting, { formSource }),
     h(
-      'section',
-      { style: IUI_PAGE.section },
-      h('h3', { style: IUI_PAGE.title }, '效果预览'),
-      h(
-        'div',
-        { 'data-iui-settings-preview': enabled ? 'live' : 'paused', style: IUI_PAGE.preview },
-        enabled
-          ? renderIuiFence(IUI_PREVIEW_ML)
-          : h(
-              'div',
-              { role: 'status', style: { minHeight: 142, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 5, color: 'var(--dsw-alias-label-tertiary)' } },
-              h('strong', { style: { fontSize: 12, fontWeight: 650 } }, '预览已暂停'),
-              h('span', { style: { fontSize: 11, textAlign: 'center', overflowWrap: 'anywhere' } }, '开启「在聊天中显示 IUI」即可恢复预览。'),
-            ),
-      ),
-    ),
-    h(
       'div',
       { 'data-iui-plugin-status': '1', style: IUI_PAGE.status },
       h('span', { 'data-iui-plugin-version': '1' }, 'v' + IUI_PLUGIN_VERSION),
@@ -6171,7 +6455,7 @@ function registerIuiSettings(ctx) {
           if (document.getElementById("miopiik-iui-chrome") === null) {
             chrome = document.createElement("style")
             chrome.id = "miopiik-iui-chrome"
-            chrome.textContent = "/* Standalone UI styles shared by IUI previews, live replies, and replay. */\n[data-iui-output] {\n  --iui-text: var(--dsw-alias-label-primary, light-dark(#182132, #e8ecf2));\n  --iui-muted: var(--dsw-alias-label-secondary, light-dark(#536074, #a9b3c2));\n  --iui-base: var(--dsw-alias-bg-layer-1, light-dark(#fff, #171c24));\n  --iui-accent: var(--dsw-static-deepseek-500, #4176e6);\n  --iui-line: color-mix(in srgb, var(--iui-text) 13%, transparent);\n  --iui-quiet: color-mix(in srgb, var(--iui-text) 4%, transparent);\n  --iui-selected: color-mix(in srgb, var(--iui-accent) 12%, var(--iui-base));\n  --iui-chart-surface: color-mix(in srgb, var(--iui-text) 2.5%, var(--iui-base));\n  --iui-control-surface: color-mix(in srgb, var(--iui-text) 4%, var(--iui-base));\n  --iui-control-hover: color-mix(in srgb, var(--iui-text) 8%, var(--iui-base));\n  --iui-control-edge: color-mix(in srgb, var(--iui-text) 18%, var(--iui-base));\n  --iui-control-rail: color-mix(in srgb, var(--iui-text) 24%, var(--iui-base));\n  --iui-control-focus: color-mix(in srgb, var(--iui-accent) 32%, transparent);\n}\n\n@keyframes miopiik-enter {\n  from { opacity: 0; }\n}\n\n.miopiik-enter { animation: miopiik-enter .14s ease-out; }\n[data-iui-streaming] .miopiik-enter,\n[data-iui-live-origin] .miopiik-enter { animation: none; }\n\n.miopiik-drawing-surface,\n.miopiik-drawing-viewport {\n  min-inline-size: 0;\n  max-inline-size: 100%;\n}\n\n.miopiik-drawing-tools {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  margin-block-end: 4px;\n}\n\n.miopiik-drawing-tools > button { margin-inline-start: auto; }\n\n[data-iui-drawing-expanded] {\n  max-block-size: min(62vh, 560px);\n  overflow: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n\n[data-iui-drawing-expanded]:focus-visible {\n  outline: 2px solid var(--iui-accent, #4176e6);\n  outline-offset: -2px;\n}\n\n.miopiik-ctl,\n.miopiik-range > input,\n[data-iui-input] input {\n  -webkit-tap-highlight-color: transparent;\n}\n\n.miopiik-ctl:focus-visible,\n[data-iui-input] input:focus-visible {\n  outline: 2px solid var(--iui-accent, #4176e6);\n  outline-offset: 2px;\n}\n\n.miopiik-sr {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  margin: -1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n  border: 0;\n}\n\n[data-miopiik-segments=block] > [data-miopiik-block-wrap] { margin-block: 8px; }\n[data-miopiik-segments=block] > [data-miopiik-block-wrap]:has(> [data-iui-density=inline]) { margin-block: 5px; }\n\n.miopiik-control-label {\n  color: var(--iui-muted);\n  font-size: 12px;\n  line-height: 1.5;\n  min-inline-size: 0;\n}\n\n.miopiik-labeled-control {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  min-inline-size: 0;\n}\n\n.miopiik-choices {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-inline-size: 0;\n}\n\n.miopiik-choice-set {\n  inline-size: fit-content;\n  max-inline-size: 100%;\n  box-sizing: border-box;\n  gap: 2px;\n  padding: 3px;\n  border: 1px solid var(--iui-line);\n  border-radius: 11px;\n  background: var(--iui-control-surface);\n}\n\n.miopiik-ctl {\n  appearance: none;\n  max-inline-size: 100%;\n  min-block-size: 30px;\n  padding: 4px 10px;\n  border: 1px solid var(--iui-control-edge);\n  border-radius: 8px;\n  background: var(--iui-control-surface);\n  color: var(--iui-text);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 1.4;\n  overflow-wrap: anywhere;\n  cursor: pointer;\n}\n\n.miopiik-choice { color: var(--iui-muted); }\n.miopiik-choice-set > .miopiik-choice {\n  min-block-size: 28px;\n  border-color: transparent;\n  background: transparent;\n}\n\n.miopiik-choice[aria-pressed=true],\n.miopiik-choice[aria-selected=true] {\n  border-color: color-mix(in srgb, var(--iui-accent) 32%, transparent);\n  background: var(--iui-selected);\n  color: var(--iui-text);\n}\n\n.miopiik-ctl:disabled { opacity: .56; cursor: default; }\n\n.miopiik-disclosure,\n.miopiik-playback {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 7px;\n}\n\n.miopiik-disclosure { align-self: flex-start; }\n\n.miopiik-playback-icon {\n  display: block;\n  inline-size: 0;\n  block-size: 0;\n  border-block: 4px solid transparent;\n  border-inline-start: 6px solid currentColor;\n}\n\n[data-iui-playing] > .miopiik-playback-icon {\n  box-sizing: border-box;\n  inline-size: 6px;\n  block-size: 8px;\n  border-block: 0;\n  border-inline: 2px solid currentColor;\n}\n\n[data-iui-slider],\n[data-iui-chart-scrub] {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  grid-template-rows: auto auto;\n  align-items: center;\n  row-gap: 2px;\n  column-gap: 8px;\n  min-inline-size: 0;\n}\n\n.miopiik-range-value {\n  grid-area: 1 / 2;\n  color: var(--iui-text);\n  padding: 2px 7px;\n  border-radius: 6px;\n  background: var(--iui-control-surface);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 1.5;\n  font-variant-numeric: tabular-nums;\n  text-align: end;\n  max-inline-size: min(22ch, 45vi);\n  overflow-wrap: anywhere;\n}\n\n.miopiik-range {\n  --iui-thumb: 16px;\n  --iui-track: 22px;\n  --iui-range-padding: 4px;\n  --iui-range-inset: calc(var(--iui-range-padding) + var(--iui-thumb) / 2);\n  --iui-thumb-border: var(--iui-accent);\n  --iui-thumb-fill: var(--iui-base);\n  --iui-thumb-shadow: 0 1px 2px color-mix(in srgb, var(--iui-text) 25%, transparent);\n  position: relative;\n  display: block;\n  grid-column: 1 / -1;\n  min-inline-size: 0;\n}\n\n.miopiik-range-controls {\n  display: grid;\n  grid-column: 1 / -1;\n  grid-template-columns: auto minmax(0, 1fr);\n  align-items: center;\n  gap: 8px;\n}\n\n.miopiik-range-controls > .miopiik-range { grid-column: 2; }\n\n.miopiik-range-track {\n  position: absolute;\n  pointer-events: none;\n  inset-inline: 0;\n  inset-block-start: 50%;\n  block-size: var(--iui-track);\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--iui-control-rail);\n  transform: translateY(-50%);\n}\n\n.miopiik-range-fill {\n  display: block;\n  inline-size: calc(var(--iui-range-inset) + var(--iui-range-ratio) * (100% - 2 * var(--iui-range-inset)));\n  block-size: 100%;\n  background: var(--iui-accent);\n}\n\n.miopiik-range > input {\n  appearance: none;\n  position: relative;\n  display: block;\n  box-sizing: border-box;\n  inline-size: 100%;\n  block-size: 28px;\n  padding-block: 0;\n  padding-inline: var(--iui-range-padding);\n  margin: 0;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  accent-color: var(--iui-accent);\n  cursor: pointer;\n  z-index: 1;\n}\n\n.miopiik-range > input:focus-visible {\n  outline: none;\n  --iui-thumb-shadow: 0 0 0 3px var(--iui-control-focus);\n}\n\n.miopiik-range > input:active {\n  --iui-thumb-fill: var(--iui-selected);\n  cursor: grabbing;\n}\n\n.miopiik-range > input:disabled { cursor: default; }\n.miopiik-range[data-iui-range-disabled] {\n  --iui-thumb-border: var(--iui-muted);\n  --iui-thumb-shadow: none;\n}\n.miopiik-range[data-iui-range-disabled] .miopiik-range-fill { background: var(--iui-muted); }\n\n.miopiik-range > input::-webkit-slider-runnable-track {\n  height: var(--iui-track);\n  background: transparent;\n}\n\n.miopiik-range > input::-moz-range-track {\n  height: var(--iui-track);\n  background: transparent;\n}\n\n.miopiik-range > input::-webkit-slider-thumb {\n  appearance: none;\n  box-sizing: border-box;\n  width: var(--iui-thumb);\n  height: var(--iui-thumb);\n  margin-top: calc((var(--iui-track) - var(--iui-thumb)) / 2);\n  border: 2px solid var(--iui-thumb-border);\n  border-radius: 50%;\n  background: var(--iui-thumb-fill);\n  box-shadow: var(--iui-thumb-shadow);\n}\n\n.miopiik-range > input::-moz-range-thumb {\n  box-sizing: border-box;\n  width: var(--iui-thumb);\n  height: var(--iui-thumb);\n  border: 2px solid var(--iui-thumb-border);\n  border-radius: 50%;\n  background: var(--iui-thumb-fill);\n  box-shadow: var(--iui-thumb-shadow);\n}\n\n.miopiik-switch-label { cursor: pointer; }\n\n.miopiik-switch {\n  --iui-switch-inline: 38px;\n  --iui-switch-block: 22px;\n  --iui-switch-track: 32px;\n  --iui-switch-knob: 12px;\n  --iui-switch-inset: 3px;\n  --iui-switch-travel: calc(var(--iui-switch-track) - var(--iui-switch-knob) - 2 * var(--iui-switch-inset));\n  box-sizing: border-box;\n  flex: none;\n  position: relative;\n  inline-size: var(--iui-switch-inline);\n  block-size: var(--iui-switch-block);\n  min-block-size: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n}\n\n.miopiik-switch::before {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n  margin: auto;\n  inline-size: var(--iui-switch-track);\n  block-size: 18px;\n  border-radius: 999px;\n  background: var(--iui-control-rail);\n}\n\n.miopiik-switch[aria-checked=true]::before {\n  background: var(--iui-accent);\n}\n\n.miopiik-switch:focus-visible { outline: none; }\n.miopiik-switch:focus-visible::before {\n  outline: 2px solid var(--iui-accent);\n  outline-offset: 2px;\n}\n\n.miopiik-switch > span {\n  position: absolute;\n  inset-block: 0;\n  inset-inline-start: calc((100% - var(--iui-switch-track)) / 2 + var(--iui-switch-inset));\n  margin-block: auto;\n  inline-size: var(--iui-switch-knob);\n  block-size: var(--iui-switch-knob);\n  border-radius: 50%;\n  background: var(--iui-base);\n  box-shadow: 0 1px 2px color-mix(in srgb, var(--iui-text) 25%, transparent);\n}\n\n.miopiik-switch[aria-checked=true] > span {\n  background: white;\n  transform: translateX(var(--iui-switch-travel));\n}\n\n.miopiik-switch[aria-checked=true]:dir(rtl) > span { transform: translateX(calc(-1 * var(--iui-switch-travel))); }\n\n[data-iui-input] > input {\n  appearance: none;\n  box-sizing: border-box;\n  flex: 1 1 140px;\n  min-inline-size: min(140px, 100%);\n  min-block-size: 34px;\n  padding: 6px 10px;\n  border: 1px solid var(--iui-control-edge);\n  border-radius: 8px;\n  background: var(--iui-control-surface);\n  color: var(--iui-text);\n  caret-color: var(--iui-accent);\n  font: inherit;\n  font-size: 13px;\n  line-height: 1.4;\n}\n\n[data-iui-input] > input::placeholder { color: var(--iui-muted); opacity: 1; }\n[data-iui-input] > input:focus { border-color: var(--iui-accent); }\n\n.miopiik-progress { display: grid; gap: 5px; }\n\n.miopiik-progress-track {\n  box-sizing: border-box;\n  block-size: 6px;\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--iui-control-rail);\n}\n\n.miopiik-progress-fill {\n  block-size: 100%;\n  border-radius: inherit;\n  background: var(--iui-progress-tone);\n}\n\n[data-iui-metric] { flex: 1 1 0; padding-block: 2px; }\n.miopiik-metric-row > [data-iui-metric] { flex-basis: 104px; }\n.miopiik-metric-row > [data-iui-metric-narrative] { flex-basis: 100%; }\n.miopiik-metric-strip { inline-size: min(100%, 40rem); margin-inline: auto; justify-content: center; }\n.miopiik-metric-value { line-height: 1.25; }\n.miopiik-metric-unit {\n  margin-inline-start: .35em;\n  color: var(--iui-muted);\n  font-size: .64em;\n  font-weight: 500;\n}\n\n.miopiik-chart-frame {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  min-inline-size: 0;\n  padding: 10px clamp(10px, 1.5vi, 16px) 9px;\n  border: 1px solid var(--iui-line);\n  border-radius: 10px;\n  background: var(--iui-chart-surface);\n}\n\n:where([data-iui-container=card]) .miopiik-chart-frame {\n  --iui-chart-surface: var(--iui-base);\n  padding-inline: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n}\n\n.miopiik-chart-source {\n  color: var(--iui-muted);\n  font-size: 11px;\n  line-height: 1.5;\n}\n\n.miopiik-interval {\n  margin: 0;\n  gap: 6px;\n}\n\n.miopiik-interval-caption {\n  color: var(--iui-text);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.miopiik-interval-plot {\n  --iui-interval-lane-size: max(42px, min(26%, 112px));\n  --iui-interval-gutter: 8px;\n  position: relative;\n  display: grid;\n  gap: 6px;\n}\n\n.miopiik-interval-row {\n  display: grid;\n  grid-template-columns: var(--iui-interval-lane-size) minmax(0, 1fr);\n  column-gap: var(--iui-interval-gutter);\n  align-items: center;\n}\n\n.miopiik-interval-axis {\n  color: var(--iui-muted);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.miopiik-interval-axis > div {\n  display: flex;\n  justify-content: space-between;\n  gap: 4px;\n  direction: ltr;\n}\n\n.miopiik-interval-lane {\n  font-size: 12px;\n  line-height: 1.3;\n  overflow-wrap: anywhere;\n}\n\n.miopiik-interval-tracks {\n  display: flex;\n  min-inline-size: 0;\n  flex-direction: column;\n  gap: 3px;\n}\n\n.miopiik-interval-track {\n  position: relative;\n  min-inline-size: 0;\n  min-block-size: 28px;\n  border-block-end: 1px solid var(--iui-line);\n  background: var(--iui-quiet);\n  border-radius: 4px 4px 0 0;\n}\n\n.miopiik-interval-mark {\n  position: absolute;\n  inset-block: 1px 2px;\n  appearance: none;\n  border: 0;\n  border-radius: 4px;\n  padding: 0;\n  background: color-mix(in srgb, var(--iui-interval-tone) 18%, var(--iui-base));\n  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iui-interval-tone) 52%, var(--iui-base));\n  color: var(--iui-text);\n  font: inherit;\n  font-size: 12px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  cursor: pointer;\n}\n\n.miopiik-interval-mark[aria-pressed=true], .miopiik-interval-mark:focus-visible {\n  z-index: 2;\n  outline: 2px solid var(--iui-interval-tone);\n  outline-offset: -1px;\n}\n\n.miopiik-interval-mark[data-iui-interval-active] {\n  background: color-mix(in srgb, var(--iui-interval-tone) 34%, var(--iui-base));\n}\n\n.miopiik-interval-guides {\n  position: absolute;\n  inset-block: 17px 0;\n  inset-inline: calc(var(--iui-interval-lane-size) + var(--iui-interval-gutter)) 0;\n  z-index: 1;\n  pointer-events: none;\n}\n\n.miopiik-interval-guide,\n.miopiik-interval-cursor {\n  position: absolute;\n  inset-block: 0;\n  border-inline-start: 1px dashed var(--iui-muted);\n  opacity: .5;\n}\n\n.miopiik-interval-cursor {\n  border-inline-start: 2px solid var(--iui-accent);\n  transform: translateX(-50%);\n  opacity: 1;\n}\n\n.miopiik-interval-mark:disabled { cursor: default; }\n\n.miopiik-interval-detail {\n  color: var(--iui-muted);\n  font-size: 12px;\n  line-height: 1.4;\n  font-variant-numeric: tabular-nums;\n}\n\n.miopiik-interval-detail:empty { display: none; }\n\n@media (pointer: coarse) {\n  .miopiik-interval-track { min-block-size: 33px; }\n}\n\n@media (forced-colors: active) {\n  .miopiik-interval-mark { box-shadow: inset 0 0 0 1px ButtonText; }\n  .miopiik-interval-mark[data-iui-interval-active] { border-block-end: 2px solid Highlight; }\n  .miopiik-interval-mark[aria-pressed=true], .miopiik-interval-mark:focus-visible { outline-color: Highlight; }\n  .miopiik-interval-cursor { border-color: Highlight; }\n}\n\n[data-iui-chart-scrub] {\n  margin-block-start: 2px;\n  padding-block-start: 5px;\n  border-block-start: 1px solid var(--iui-line);\n}\n\n.miopiik-scrub-position {\n  color: var(--iui-text);\n  font-variant-numeric: tabular-nums;\n}\n\n.miopiik-chart-marks {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  padding-block: 3px;\n  min-inline-size: 0;\n}\n\n.miopiik-chart-mark-time {\n  color: var(--iui-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.miopiik-chart-mark[aria-current=time] {\n  border-color: color-mix(in srgb, var(--iui-accent) 38%, transparent);\n  background: var(--iui-selected);\n  color: var(--iui-text);\n}\n\n.miopiik-chart-mark-tick { stroke: var(--iui-accent); }\n\n@media (pointer: coarse) {\n  .miopiik-ctl.miopiik-chart-mark { min-block-size: 40px; }\n}\n\n@media (forced-colors: active) {\n  .miopiik-chart-mark[aria-current=time] { border-color: Highlight; }\n  .miopiik-chart-mark-tick { stroke: Highlight; }\n}\n\n.miopiik-trace-legend {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));\n  gap: 7px 10px;\n  padding-block: 3px;\n}\n\n.miopiik-trace-legend-item {\n  min-inline-size: 0;\n  font-size: 12px;\n  line-height: 1.4;\n}\n\n.miopiik-trace-label {\n  display: flex;\n  align-items: baseline;\n  gap: 5px;\n  color: var(--iui-muted);\n  overflow-wrap: anywhere;\n}\n\n.miopiik-trace-label svg { flex: 0 0 18px; }\n\n.miopiik-trace-value {\n  display: block;\n  margin-inline-start: 23px;\n  color: var(--iui-text);\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n[data-iui-trace-tone=\"0\"] { --iui-trace-color: light-dark(#275ac2, #72a3ff); }\n[data-iui-trace-tone=\"1\"] { --iui-trace-color: light-dark(#147660, #53cbb0); }\n[data-iui-trace-tone=\"2\"] { --iui-trace-color: light-dark(#995011, #f0a966); }\n[data-iui-trace-tone=\"3\"] { --iui-trace-color: light-dark(#833aa7, #d29cf4); }\n.miopiik-trace-stroke { stroke: var(--iui-trace-color, var(--iui-accent)); }\n\n@media (forced-colors: active) {\n  .miopiik-trace-stroke { stroke: CanvasText; }\n}\n\n.miopiik-chart-guide { stroke: var(--iui-line); }\n.miopiik-chart-area { fill: color-mix(in srgb, var(--iui-accent) 8%, var(--iui-chart-surface)); }\n.miopiik-chart-marker { fill: var(--iui-chart-surface); }\n\n.miopiik-diagram-title {\n  color: var(--iui-text);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 1.5;\n  overflow-wrap: anywhere;\n}\n\n.miopiik-diagram-scroll {\n  min-inline-size: 0;\n  inline-size: 100%;\n  overflow-x: auto;\n  padding-block: 2px;\n  scrollbar-width: thin;\n}\n\n.miopiik-diagram-scroll:focus-visible {\n  outline: 2px solid var(--iui-accent);\n  outline-offset: 2px;\n  border-radius: 4px;\n}\n\n.miopiik-diagram-lane {\n  display: flex;\n  min-inline-size: 0;\n  flex-direction: column;\n  text-align: center;\n}\n\n.miopiik-diagram-lane-title {\n  min-block-size: 16px;\n  color: var(--iui-muted);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n.miopiik-diagram-node {\n  display: flex;\n  min-inline-size: 0;\n  flex-direction: column;\n  justify-content: center;\n  gap: 2px;\n  box-sizing: border-box;\n  border-width: 1px;\n  border-radius: 8px;\n  background: var(--iui-chart-surface);\n  padding: 6px 9px;\n  overflow-wrap: anywhere;\n}\n\n.miopiik-diagram-node-title { font-size: 12px; line-height: 1.4; }\n.miopiik-diagram-node-note { color: var(--iui-muted); font-size: 11px; line-height: 1.4; }\n\n.miopiik-diagram-edge-caption {\n  max-inline-size: min(120px, 33%);\n  color: var(--iui-muted);\n  font-size: 10px;\n  line-height: 1.3;\n  text-align: center;\n  overflow-wrap: anywhere;\n  pointer-events: none;\n}\n\n@media (hover: hover) and (forced-colors: none) {\n  .miopiik-ctl:not(.miopiik-switch):not(:disabled):hover {\n    border-color: var(--iui-control-edge);\n    background: var(--iui-control-hover);\n    color: var(--iui-text);\n  }\n\n  .miopiik-choice[aria-pressed=true]:not(:disabled):hover,\n  .miopiik-choice[aria-selected=true]:not(:disabled):hover {\n    border-color: color-mix(in srgb, var(--iui-accent) 42%, transparent);\n    background: var(--iui-selected);\n  }\n\n  .miopiik-range > input:not(:disabled):hover { --iui-thumb-fill: var(--iui-selected); }\n  .miopiik-ctl:not(:disabled):active { filter: brightness(.95); }\n}\n\n@media (prefers-reduced-motion: no-preference) {\n  .miopiik-ctl,\n  [data-iui-input] > input { transition: background-color .12s ease, border-color .12s ease, color .12s ease; }\n  .miopiik-switch::before { transition: background-color .12s ease; }\n  .miopiik-switch > span { transition: transform .12s ease; }\n  .miopiik-progress-fill { transition: width .18s ease; }\n  .miopiik-shape-motion {\n    transition-property: x, y, cx, cy, r, width, height, opacity, fill, stroke;\n    transition-duration: .12s;\n    transition-timing-function: ease-out;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .miopiik-enter { animation: none; }\n  .miopiik-ctl:hover,\n  .miopiik-ctl:active { filter: none; }\n}\n\n@media (pointer: coarse) {\n  .miopiik-ctl,\n  .miopiik-choice-set > .miopiik-choice { min-block-size: 36px; }\n  .miopiik-choice { padding-inline: 12px; }\n  .miopiik-range > input { block-size: 40px; }\n  [data-iui-input] > input { min-block-size: 40px; }\n  .miopiik-switch {\n    --iui-switch-inline: 45px;\n    --iui-switch-block: 36px;\n    min-block-size: 0;\n  }\n}\n\n@media (forced-colors: active) {\n  .miopiik-ctl,\n  [data-iui-input] > input { border-color: ButtonBorder; }\n  .miopiik-choice-set { border-color: ButtonBorder; }\n  .miopiik-choice[aria-pressed=true],\n  .miopiik-choice[aria-selected=true] {\n    forced-color-adjust: none;\n    border-color: Highlight;\n    background: Highlight;\n    color: HighlightText;\n  }\n  .miopiik-playback-icon { forced-color-adjust: none; }\n  .miopiik-progress-track {\n    forced-color-adjust: none;\n    background: Canvas;\n    border: 1px solid GrayText;\n  }\n  .miopiik-progress-fill { background: Highlight; }\n  .miopiik-ctl:not(.miopiik-switch):focus-visible,\n  [data-iui-input] input:focus-visible { outline: 2px solid Highlight; }\n  .miopiik-switch::before,\n  .miopiik-switch > span { forced-color-adjust: none; }\n  .miopiik-switch::before { background: GrayText; }\n  .miopiik-switch > span { background: ButtonText; }\n  .miopiik-switch[aria-checked=true]::before { background: Highlight; }\n  .miopiik-switch[aria-checked=true] > span { background: HighlightText; }\n  .miopiik-switch:focus-visible::before { outline-color: Highlight; }\n  .miopiik-chart-guide { stroke: GrayText; }\n  .miopiik-chart-area { fill: none; }\n  .miopiik-range > input,\n  .miopiik-range-track { forced-color-adjust: none; }\n  .miopiik-range-track { background: GrayText; }\n  .miopiik-range-fill { background: Highlight; }\n  .miopiik-range[data-iui-range-disabled] .miopiik-range-fill { background: GrayText; }\n  .miopiik-range[data-iui-range-disabled] > input { --iui-thumb-border: GrayText; }\n  .miopiik-range > input {\n    --iui-thumb-border: Highlight;\n    --iui-thumb-fill: Canvas;\n    --iui-thumb-shadow: none;\n  }\n  .miopiik-range > input::-webkit-slider-thumb {\n    box-shadow: none;\n  }\n  .miopiik-range > input::-moz-range-thumb {\n    box-shadow: none;\n  }\n  .miopiik-range > input:focus-visible::-webkit-slider-thumb {\n    outline: 2px solid Highlight;\n    outline-offset: 1px;\n  }\n  .miopiik-range > input:focus-visible::-moz-range-thumb {\n    outline: 2px solid Highlight;\n    outline-offset: 1px;\n  }\n}\n\n/* --- MIO-62：响应式栅格、跨列卡片与表格滚动可发现性 -------------------------\n   声明列数落到 --iui-grid-cols / --iui-grid-gap：宽屏保留声明的 n 列，\n   轨道低于 150px 时按最小列宽自动折叠。数据属性兜底让样式表在宿主未写\n   内联自定义属性时（例如测试用的极简 React 垫片）仍能算出同样结果。 */\n[data-iui-output] { container-type: inline-size; }\n\n.miopiik-grid {\n  --iui-grid-cols: 1;\n  --iui-grid-gap: 10px;\n  display: grid;\n  min-inline-size: 0;\n  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(150px, calc((100% - (var(--iui-grid-cols) - 1) * var(--iui-grid-gap)) / var(--iui-grid-cols)))), 1fr));\n}\n\n.miopiik-grid[data-iui-grid-cols=\"2\"] { --iui-grid-cols: 2; }\n.miopiik-grid[data-iui-grid-cols=\"3\"] { --iui-grid-cols: 3; }\n.miopiik-grid[data-iui-grid-cols=\"4\"] { --iui-grid-cols: 4; }\n.miopiik-grid[data-iui-grid-cols=\"5\"] { --iui-grid-cols: 5; }\n.miopiik-grid[data-iui-grid-cols=\"6\"] { --iui-grid-cols: 6; }\n\n/* 属性值带单位：支持 typed attr 的引擎精确复算间隙，其余引擎退回 10px 名义值。 */\n.miopiik-grid[data-iui-grid-gap] {\n  --iui-grid-gap: attr(data-iui-grid-gap type(<length>), 10px);\n}\n\n/* columns 缺省或 <=1：保持原有 160px 自适应流。 */\n.miopiik-grid-flow { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }\n\n.miopiik-grid > [data-iui-card-span=\"2\"] { grid-column: span 2; }\n.miopiik-grid > [data-iui-card-span=\"3\"] { grid-column: span 3; }\n\n/* 窄容器：跨列卡片铺满整行（用 1 / -1 而不是更大的 span，避免隐式列）。 */\n@container (max-width: 560px) {\n  .miopiik-grid > [data-iui-card-span] { grid-column: 1 / -1; }\n}\n\n/* 表格：保留语义，横向滚动容器可聚焦 + 可键盘滚动 + 真实溢出提示。 */\n.miopiik-table-scroll {\n  max-inline-size: 100%;\n  min-inline-size: 0;\n  overflow-x: auto;\n  overscroll-behavior-x: contain;\n  scrollbar-width: thin;\n  scrollbar-color: var(--iui-control-rail) transparent;\n  -webkit-overflow-scrolling: touch;\n}\n\n.miopiik-table-scroll:focus-visible {\n  outline: 2px solid var(--iui-accent);\n  outline-offset: 2px;\n  border-radius: 4px;\n}\n\n.miopiik-table-scroll::-webkit-scrollbar { block-size: 10px; }\n.miopiik-table-scroll::-webkit-scrollbar-track { background: transparent; }\n.miopiik-table-scroll::-webkit-scrollbar-thumb {\n  border-radius: 999px;\n  background: var(--iui-control-rail);\n}\n\n/* 两端阴影只在真实溢出时出现，提示还有未显示的列。 */\n.miopiik-table-scroll[data-iui-table-overflow=\"1\"] {\n  box-shadow:\n    inset 14px 0 14px -14px color-mix(in srgb, var(--iui-text) 34%, transparent),\n    inset -14px 0 14px -14px color-mix(in srgb, var(--iui-text) 34%, transparent);\n}\n\n.miopiik-table-hint {\n  display: none;\n  color: var(--iui-muted);\n  font-size: 11px;\n  line-height: 1.5;\n  padding-block-start: 4px;\n}\n\n.miopiik-table-scroll[data-iui-table-overflow=\"1\"] .miopiik-table-hint { display: block; }\n\n.miopiik-table-scroll th,\n.miopiik-table-scroll td {\n  min-inline-size: 3.25rem;\n  max-inline-size: 16rem;\n  overflow-wrap: anywhere;\n}\n\n/* 长标题 / 长指标 / 长单元格一律在容器内换行，不制造横向页面溢出。 */\n[data-iui-container=card] { overflow-wrap: anywhere; }\n[data-iui-container=card] > * { min-inline-size: 0; max-inline-size: 100%; }\n[data-iui-output] [data-iui-metric] { min-inline-size: 0; }\n[data-iui-output] [data-iui-metric] > .miopiik-control-label,\n[data-iui-output] [data-iui-metric] > .miopiik-metric-value {\n  min-inline-size: 0;\n  overflow-wrap: anywhere;\n}\n\n@media (pointer: coarse) {\n  .miopiik-table-scroll { scrollbar-width: auto; }\n  .miopiik-table-scroll::-webkit-scrollbar { block-size: 12px; }\n}\n\n@media (forced-colors: active) {\n  .miopiik-table-scroll:focus-visible { outline-color: Highlight; }\n  .miopiik-table-scroll[data-iui-table-overflow=\"1\"] { box-shadow: none; }\n  .miopiik-table-scroll::-webkit-scrollbar-thumb { background: ButtonText; }\n}"
+            chrome.textContent = "/* Standalone UI styles shared by IUI previews, live replies, and replay. */\n[data-iui-output] {\n  --iui-text: var(--dsw-alias-label-primary, light-dark(#182132, #e8ecf2));\n  --iui-muted: var(--dsw-alias-label-secondary, light-dark(#536074, #a9b3c2));\n  --iui-base: var(--dsw-alias-bg-layer-1, light-dark(#fff, #171c24));\n  --iui-accent: var(--dsw-static-deepseek-500, #4176e6);\n  --iui-line: color-mix(in srgb, var(--iui-text) 13%, transparent);\n  --iui-quiet: color-mix(in srgb, var(--iui-text) 4%, transparent);\n  --iui-selected: color-mix(in srgb, var(--iui-accent) 12%, var(--iui-base));\n  --iui-chart-surface: color-mix(in srgb, var(--iui-text) 2.5%, var(--iui-base));\n  --iui-control-surface: color-mix(in srgb, var(--iui-text) 4%, var(--iui-base));\n  --iui-control-hover: color-mix(in srgb, var(--iui-text) 8%, var(--iui-base));\n  --iui-control-edge: color-mix(in srgb, var(--iui-text) 18%, var(--iui-base));\n  --iui-control-rail: color-mix(in srgb, var(--iui-text) 24%, var(--iui-base));\n  --iui-control-focus: color-mix(in srgb, var(--iui-accent) 32%, transparent);\n}\n\n@keyframes miopiik-enter {\n  from { opacity: 0; }\n}\n\n.miopiik-enter { animation: miopiik-enter .14s ease-out; }\n[data-iui-streaming] .miopiik-enter,\n[data-iui-live-origin] .miopiik-enter { animation: none; }\n\n.miopiik-drawing-surface,\n.miopiik-drawing-viewport {\n  min-inline-size: 0;\n  max-inline-size: 100%;\n}\n\n.miopiik-drawing-tools {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  margin-block-end: 4px;\n}\n\n.miopiik-drawing-tools > button { margin-inline-start: auto; }\n\n[data-iui-drawing-expanded] {\n  max-block-size: min(62vh, 560px);\n  overflow: auto;\n  overscroll-behavior: contain;\n  scrollbar-width: thin;\n}\n\n[data-iui-drawing-expanded]:focus-visible {\n  outline: 2px solid var(--iui-accent, #4176e6);\n  outline-offset: -2px;\n}\n\n.miopiik-ctl,\n.miopiik-range > input,\n[data-iui-input] input {\n  -webkit-tap-highlight-color: transparent;\n}\n\n.miopiik-ctl:focus-visible,\n[data-iui-input] input:focus-visible {\n  outline: 2px solid var(--iui-accent, #4176e6);\n  outline-offset: 2px;\n}\n\n.miopiik-sr {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  margin: -1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n  border: 0;\n}\n\n[data-miopiik-segments=block] > [data-miopiik-block-wrap] { margin-block: 8px; }\n[data-miopiik-segments=block] > [data-miopiik-block-wrap]:has(> [data-iui-density=inline]) { margin-block: 5px; }\n\n.miopiik-control-label {\n  color: var(--iui-muted);\n  font-size: 12px;\n  line-height: 1.5;\n  min-inline-size: 0;\n}\n\n.miopiik-labeled-control {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 8px;\n  min-inline-size: 0;\n}\n\n.miopiik-choices {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 4px;\n  min-inline-size: 0;\n}\n\n.miopiik-choice-set {\n  inline-size: fit-content;\n  max-inline-size: 100%;\n  box-sizing: border-box;\n  gap: 2px;\n  padding: 3px;\n  border: 1px solid var(--iui-line);\n  border-radius: 11px;\n  background: var(--iui-control-surface);\n}\n\n.miopiik-ctl {\n  appearance: none;\n  max-inline-size: 100%;\n  min-block-size: 30px;\n  padding: 4px 10px;\n  border: 1px solid var(--iui-control-edge);\n  border-radius: 8px;\n  background: var(--iui-control-surface);\n  color: var(--iui-text);\n  font: inherit;\n  font-size: 12px;\n  font-weight: 500;\n  line-height: 1.4;\n  overflow-wrap: anywhere;\n  cursor: pointer;\n}\n\n.miopiik-choice { color: var(--iui-muted); }\n.miopiik-choice-set > .miopiik-choice {\n  min-block-size: 28px;\n  border-color: transparent;\n  background: transparent;\n}\n\n.miopiik-choice[aria-pressed=true],\n.miopiik-choice[aria-selected=true] {\n  border-color: color-mix(in srgb, var(--iui-accent) 32%, transparent);\n  background: var(--iui-selected);\n  color: var(--iui-text);\n}\n\n.miopiik-ctl:disabled { opacity: .56; cursor: default; }\n\n.miopiik-disclosure,\n.miopiik-playback {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 7px;\n}\n\n.miopiik-disclosure { align-self: flex-start; }\n\n.miopiik-playback-icon {\n  display: block;\n  inline-size: 0;\n  block-size: 0;\n  border-block: 4px solid transparent;\n  border-inline-start: 6px solid currentColor;\n}\n\n[data-iui-playing] > .miopiik-playback-icon {\n  box-sizing: border-box;\n  inline-size: 6px;\n  block-size: 8px;\n  border-block: 0;\n  border-inline: 2px solid currentColor;\n}\n\n[data-iui-slider],\n[data-iui-chart-scrub] {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;\n  grid-template-rows: auto auto;\n  align-items: center;\n  row-gap: 2px;\n  column-gap: 8px;\n  min-inline-size: 0;\n}\n\n.miopiik-range-value {\n  grid-area: 1 / 2;\n  color: var(--iui-text);\n  padding: 2px 7px;\n  border-radius: 6px;\n  background: var(--iui-control-surface);\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 1.5;\n  font-variant-numeric: tabular-nums;\n  text-align: end;\n  max-inline-size: min(22ch, 45vi);\n  overflow-wrap: anywhere;\n}\n\n.miopiik-range {\n  --iui-thumb: 16px;\n  --iui-track: 22px;\n  --iui-range-padding: 4px;\n  --iui-range-inset: calc(var(--iui-range-padding) + var(--iui-thumb) / 2);\n  --iui-thumb-border: var(--iui-accent);\n  --iui-thumb-fill: var(--iui-base);\n  --iui-thumb-shadow: 0 1px 2px color-mix(in srgb, var(--iui-text) 25%, transparent);\n  position: relative;\n  display: block;\n  grid-column: 1 / -1;\n  min-inline-size: 0;\n}\n\n.miopiik-range-controls {\n  display: grid;\n  grid-column: 1 / -1;\n  grid-template-columns: auto minmax(0, 1fr);\n  align-items: center;\n  gap: 8px;\n}\n\n.miopiik-range-controls > .miopiik-range { grid-column: 2; }\n\n.miopiik-range-track {\n  position: absolute;\n  pointer-events: none;\n  inset-inline: 0;\n  inset-block-start: 50%;\n  block-size: var(--iui-track);\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--iui-control-rail);\n  transform: translateY(-50%);\n}\n\n.miopiik-range-fill {\n  display: block;\n  inline-size: calc(var(--iui-range-inset) + var(--iui-range-ratio) * (100% - 2 * var(--iui-range-inset)));\n  block-size: 100%;\n  background: var(--iui-accent);\n}\n\n.miopiik-range > input {\n  appearance: none;\n  position: relative;\n  display: block;\n  box-sizing: border-box;\n  inline-size: 100%;\n  block-size: 28px;\n  padding-block: 0;\n  padding-inline: var(--iui-range-padding);\n  margin: 0;\n  border: 0;\n  border-radius: 6px;\n  background: transparent;\n  accent-color: var(--iui-accent);\n  cursor: pointer;\n  z-index: 1;\n}\n\n.miopiik-range > input:focus-visible {\n  outline: none;\n  --iui-thumb-shadow: 0 0 0 3px var(--iui-control-focus);\n}\n\n.miopiik-range > input:active {\n  --iui-thumb-fill: var(--iui-selected);\n  cursor: grabbing;\n}\n\n.miopiik-range > input:disabled { cursor: default; }\n.miopiik-range[data-iui-range-disabled] {\n  --iui-thumb-border: var(--iui-muted);\n  --iui-thumb-shadow: none;\n}\n.miopiik-range[data-iui-range-disabled] .miopiik-range-fill { background: var(--iui-muted); }\n\n.miopiik-range > input::-webkit-slider-runnable-track {\n  height: var(--iui-track);\n  background: transparent;\n}\n\n.miopiik-range > input::-moz-range-track {\n  height: var(--iui-track);\n  background: transparent;\n}\n\n.miopiik-range > input::-webkit-slider-thumb {\n  appearance: none;\n  box-sizing: border-box;\n  width: var(--iui-thumb);\n  height: var(--iui-thumb);\n  margin-top: calc((var(--iui-track) - var(--iui-thumb)) / 2);\n  border: 2px solid var(--iui-thumb-border);\n  border-radius: 50%;\n  background: var(--iui-thumb-fill);\n  box-shadow: var(--iui-thumb-shadow);\n}\n\n.miopiik-range > input::-moz-range-thumb {\n  box-sizing: border-box;\n  width: var(--iui-thumb);\n  height: var(--iui-thumb);\n  border: 2px solid var(--iui-thumb-border);\n  border-radius: 50%;\n  background: var(--iui-thumb-fill);\n  box-shadow: var(--iui-thumb-shadow);\n}\n\n.miopiik-switch-label { cursor: pointer; }\n\n.miopiik-switch {\n  --iui-switch-inline: 38px;\n  --iui-switch-block: 22px;\n  --iui-switch-track: 32px;\n  --iui-switch-knob: 12px;\n  --iui-switch-inset: 3px;\n  --iui-switch-travel: calc(var(--iui-switch-track) - var(--iui-switch-knob) - 2 * var(--iui-switch-inset));\n  box-sizing: border-box;\n  flex: none;\n  position: relative;\n  inline-size: var(--iui-switch-inline);\n  block-size: var(--iui-switch-block);\n  min-block-size: 0;\n  padding: 0;\n  border: 0;\n  background: transparent;\n}\n\n.miopiik-switch::before {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n  margin: auto;\n  inline-size: var(--iui-switch-track);\n  block-size: 18px;\n  border-radius: 999px;\n  background: var(--iui-control-rail);\n}\n\n.miopiik-switch[aria-checked=true]::before {\n  background: var(--iui-accent);\n}\n\n.miopiik-switch:focus-visible { outline: none; }\n.miopiik-switch:focus-visible::before {\n  outline: 2px solid var(--iui-accent);\n  outline-offset: 2px;\n}\n\n.miopiik-switch > span {\n  position: absolute;\n  inset-block: 0;\n  inset-inline-start: calc((100% - var(--iui-switch-track)) / 2 + var(--iui-switch-inset));\n  margin-block: auto;\n  inline-size: var(--iui-switch-knob);\n  block-size: var(--iui-switch-knob);\n  border-radius: 50%;\n  background: var(--iui-base);\n  box-shadow: 0 1px 2px color-mix(in srgb, var(--iui-text) 25%, transparent);\n}\n\n.miopiik-switch[aria-checked=true] > span {\n  background: white;\n  transform: translateX(var(--iui-switch-travel));\n}\n\n.miopiik-switch[aria-checked=true]:dir(rtl) > span { transform: translateX(calc(-1 * var(--iui-switch-travel))); }\n\n[data-iui-input] > input {\n  appearance: none;\n  box-sizing: border-box;\n  flex: 1 1 140px;\n  min-inline-size: min(140px, 100%);\n  min-block-size: 34px;\n  padding: 6px 10px;\n  border: 1px solid var(--iui-control-edge);\n  border-radius: 8px;\n  background: var(--iui-control-surface);\n  color: var(--iui-text);\n  caret-color: var(--iui-accent);\n  font: inherit;\n  font-size: 13px;\n  line-height: 1.4;\n}\n\n[data-iui-input] > input::placeholder { color: var(--iui-muted); opacity: 1; }\n[data-iui-input] > input:focus { border-color: var(--iui-accent); }\n\n.miopiik-progress { display: grid; gap: 5px; }\n\n.miopiik-progress-track {\n  box-sizing: border-box;\n  block-size: 6px;\n  border-radius: 999px;\n  overflow: hidden;\n  background: var(--iui-control-rail);\n}\n\n.miopiik-progress-fill {\n  block-size: 100%;\n  border-radius: inherit;\n  background: var(--iui-progress-tone);\n}\n\n[data-iui-metric] { flex: 1 1 0; padding-block: 2px; }\n.miopiik-metric-row > [data-iui-metric] { flex-basis: 104px; }\n.miopiik-metric-row > [data-iui-metric-narrative] { flex-basis: 100%; }\n.miopiik-metric-strip { inline-size: min(100%, 40rem); margin-inline: auto; justify-content: center; }\n.miopiik-metric-value { line-height: 1.25; }\n.miopiik-metric-unit {\n  margin-inline-start: .35em;\n  color: var(--iui-muted);\n  font-size: .64em;\n  font-weight: 500;\n}\n\n.miopiik-chart-frame {\n  display: flex;\n  flex-direction: column;\n  gap: 5px;\n  min-inline-size: 0;\n  padding: 10px clamp(10px, 1.5vi, 16px) 9px;\n  border: 1px solid var(--iui-line);\n  border-radius: 10px;\n  background: var(--iui-chart-surface);\n}\n\n:where([data-iui-container=card]) .miopiik-chart-frame {\n  --iui-chart-surface: var(--iui-base);\n  padding-inline: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n}\n\n.miopiik-chart-source {\n  color: var(--iui-muted);\n  font-size: 11px;\n  line-height: 1.5;\n}\n\n.miopiik-interval {\n  margin: 0;\n  gap: 6px;\n}\n\n.miopiik-interval-caption {\n  color: var(--iui-text);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 1.4;\n}\n\n.miopiik-interval-plot {\n  --iui-interval-lane-size: max(42px, min(26%, 112px));\n  --iui-interval-gutter: 8px;\n  position: relative;\n  display: grid;\n  gap: 6px;\n}\n\n.miopiik-interval-row {\n  display: grid;\n  grid-template-columns: var(--iui-interval-lane-size) minmax(0, 1fr);\n  column-gap: var(--iui-interval-gutter);\n  align-items: center;\n}\n\n.miopiik-interval-axis {\n  color: var(--iui-muted);\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n}\n\n.miopiik-interval-axis > div {\n  display: flex;\n  justify-content: space-between;\n  gap: 4px;\n  direction: ltr;\n}\n\n.miopiik-interval-lane {\n  font-size: 12px;\n  line-height: 1.3;\n  overflow-wrap: anywhere;\n}\n\n.miopiik-interval-tracks {\n  display: flex;\n  min-inline-size: 0;\n  flex-direction: column;\n  gap: 3px;\n}\n\n.miopiik-interval-track {\n  position: relative;\n  min-inline-size: 0;\n  min-block-size: 28px;\n  border-block-end: 1px solid var(--iui-line);\n  background: var(--iui-quiet);\n  border-radius: 4px 4px 0 0;\n}\n\n.miopiik-interval-mark {\n  position: absolute;\n  inset-block: 1px 2px;\n  appearance: none;\n  border: 0;\n  border-radius: 4px;\n  padding: 0;\n  background: color-mix(in srgb, var(--iui-interval-tone) 18%, var(--iui-base));\n  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iui-interval-tone) 52%, var(--iui-base));\n  color: var(--iui-text);\n  font: inherit;\n  font-size: 12px;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n  overflow: hidden;\n  cursor: pointer;\n}\n\n.miopiik-interval-mark[aria-pressed=true], .miopiik-interval-mark:focus-visible {\n  z-index: 2;\n  outline: 2px solid var(--iui-interval-tone);\n  outline-offset: -1px;\n}\n\n.miopiik-interval-mark[data-iui-interval-active] {\n  background: color-mix(in srgb, var(--iui-interval-tone) 34%, var(--iui-base));\n}\n\n.miopiik-interval-guides {\n  position: absolute;\n  inset-block: 17px 0;\n  inset-inline: calc(var(--iui-interval-lane-size) + var(--iui-interval-gutter)) 0;\n  z-index: 1;\n  pointer-events: none;\n}\n\n.miopiik-interval-guide,\n.miopiik-interval-cursor {\n  position: absolute;\n  inset-block: 0;\n  border-inline-start: 1px dashed var(--iui-muted);\n  opacity: .5;\n}\n\n.miopiik-interval-cursor {\n  border-inline-start: 2px solid var(--iui-accent);\n  transform: translateX(-50%);\n  opacity: 1;\n}\n\n.miopiik-interval-mark:disabled { cursor: default; }\n\n.miopiik-interval-detail {\n  color: var(--iui-muted);\n  font-size: 12px;\n  line-height: 1.4;\n  font-variant-numeric: tabular-nums;\n}\n\n.miopiik-interval-detail:empty { display: none; }\n\n@media (pointer: coarse) {\n  .miopiik-interval-track { min-block-size: 33px; }\n}\n\n@media (forced-colors: active) {\n  .miopiik-interval-mark { box-shadow: inset 0 0 0 1px ButtonText; }\n  .miopiik-interval-mark[data-iui-interval-active] { border-block-end: 2px solid Highlight; }\n  .miopiik-interval-mark[aria-pressed=true], .miopiik-interval-mark:focus-visible { outline-color: Highlight; }\n  .miopiik-interval-cursor { border-color: Highlight; }\n}\n\n[data-iui-chart-scrub] {\n  margin-block-start: 2px;\n  padding-block-start: 5px;\n  border-block-start: 1px solid var(--iui-line);\n}\n\n.miopiik-scrub-position {\n  color: var(--iui-text);\n  font-variant-numeric: tabular-nums;\n}\n\n.miopiik-chart-marks {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  padding-block: 3px;\n  min-inline-size: 0;\n}\n\n.miopiik-chart-mark-time {\n  color: var(--iui-muted);\n  font-variant-numeric: tabular-nums;\n}\n\n.miopiik-chart-mark[aria-current=time] {\n  border-color: color-mix(in srgb, var(--iui-accent) 38%, transparent);\n  background: var(--iui-selected);\n  color: var(--iui-text);\n}\n\n.miopiik-chart-mark-tick { stroke: var(--iui-accent); }\n\n@media (pointer: coarse) {\n  .miopiik-ctl.miopiik-chart-mark { min-block-size: 40px; }\n}\n\n@media (forced-colors: active) {\n  .miopiik-chart-mark[aria-current=time] { border-color: Highlight; }\n  .miopiik-chart-mark-tick { stroke: Highlight; }\n}\n\n.miopiik-trace-legend {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));\n  gap: 7px 10px;\n  padding-block: 3px;\n}\n\n.miopiik-trace-legend-item {\n  min-inline-size: 0;\n  font-size: 12px;\n  line-height: 1.4;\n}\n\n.miopiik-trace-label {\n  display: flex;\n  align-items: baseline;\n  gap: 5px;\n  color: var(--iui-muted);\n  overflow-wrap: anywhere;\n}\n\n.miopiik-trace-label svg { flex: 0 0 18px; }\n\n.miopiik-trace-value {\n  display: block;\n  margin-inline-start: 23px;\n  color: var(--iui-text);\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n\n[data-iui-trace-tone=\"0\"] { --iui-trace-color: light-dark(#275ac2, #72a3ff); }\n[data-iui-trace-tone=\"1\"] { --iui-trace-color: light-dark(#147660, #53cbb0); }\n[data-iui-trace-tone=\"2\"] { --iui-trace-color: light-dark(#995011, #f0a966); }\n[data-iui-trace-tone=\"3\"] { --iui-trace-color: light-dark(#833aa7, #d29cf4); }\n.miopiik-trace-stroke { stroke: var(--iui-trace-color, var(--iui-accent)); }\n\n@media (forced-colors: active) {\n  .miopiik-trace-stroke { stroke: CanvasText; }\n}\n\n.miopiik-chart-guide { stroke: var(--iui-line); }\n.miopiik-chart-area { fill: color-mix(in srgb, var(--iui-accent) 8%, var(--iui-chart-surface)); }\n.miopiik-chart-marker { fill: var(--iui-chart-surface); }\n\n.miopiik-diagram-title {\n  color: var(--iui-text);\n  font-size: 13px;\n  font-weight: 600;\n  line-height: 1.5;\n  overflow-wrap: anywhere;\n}\n\n.miopiik-diagram-scroll {\n  min-inline-size: 0;\n  inline-size: 100%;\n  overflow-x: auto;\n  overflow-y: hidden;\n  padding-block: 2px;\n  scrollbar-width: thin;\n}\n\n.miopiik-diagram-scroll:focus-visible {\n  outline: 2px solid var(--iui-accent);\n  outline-offset: 2px;\n  border-radius: 4px;\n}\n\n.miopiik-diagram-lane {\n  display: flex;\n  min-inline-size: 0;\n  flex-direction: column;\n  text-align: center;\n}\n\n.miopiik-diagram-lane-title {\n  min-block-size: 16px;\n  color: var(--iui-muted);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 16px;\n  overflow-wrap: anywhere;\n}\n\n.miopiik-diagram-node {\n  display: flex;\n  min-inline-size: 0;\n  flex-direction: column;\n  justify-content: center;\n  gap: 2px;\n  box-sizing: border-box;\n  border-width: 1px;\n  border-radius: 8px;\n  background: var(--iui-chart-surface);\n  padding: 6px 9px;\n  overflow-wrap: anywhere;\n}\n\n.miopiik-diagram-node-title { font-size: 12px; line-height: 1.4; }\n.miopiik-diagram-node-note { color: var(--iui-muted); font-size: 11px; line-height: 1.4; }\n\n.miopiik-diagram-edge-caption {\n  color: var(--iui-muted);\n  background: var(--iui-chart-surface);\n  border-radius: 4px;\n  padding: 2px 5px;\n  font-size: 11px;\n  line-height: 1.35;\n  text-align: center;\n  white-space: nowrap;\n  pointer-events: none;\n  box-sizing: border-box;\n}\n\n.miopiik-diagram-edge-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-inline-size: 18px;\n  block-size: 18px;\n  border: 1px solid var(--iui-line);\n  border-radius: 999px;\n  background: var(--iui-chart-surface);\n  color: var(--iui-muted);\n  font-size: 10px;\n  font-weight: 600;\n  font-variant-numeric: tabular-nums;\n  line-height: 1;\n  pointer-events: none;\n  box-sizing: border-box;\n}\n\n.miopiik-diagram-legend {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px 14px;\n  color: var(--iui-muted);\n  font-size: 11px;\n  line-height: 1.4;\n  overflow-wrap: anywhere;\n}\n\n@media (hover: hover) and (forced-colors: none) {\n  .miopiik-ctl:not(.miopiik-switch):not(:disabled):hover {\n    border-color: var(--iui-control-edge);\n    background: var(--iui-control-hover);\n    color: var(--iui-text);\n  }\n\n  .miopiik-choice[aria-pressed=true]:not(:disabled):hover,\n  .miopiik-choice[aria-selected=true]:not(:disabled):hover {\n    border-color: color-mix(in srgb, var(--iui-accent) 42%, transparent);\n    background: var(--iui-selected);\n  }\n\n  .miopiik-range > input:not(:disabled):hover { --iui-thumb-fill: var(--iui-selected); }\n  .miopiik-ctl:not(:disabled):active { filter: brightness(.95); }\n}\n\n@media (prefers-reduced-motion: no-preference) {\n  .miopiik-ctl,\n  [data-iui-input] > input { transition: background-color .12s ease, border-color .12s ease, color .12s ease; }\n  .miopiik-switch::before { transition: background-color .12s ease; }\n  .miopiik-switch > span { transition: transform .12s ease; }\n  .miopiik-progress-fill { transition: width .18s ease; }\n  .miopiik-shape-motion {\n    transition-property: x, y, cx, cy, r, width, height, opacity, fill, stroke;\n    transition-duration: .12s;\n    transition-timing-function: ease-out;\n  }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .miopiik-enter { animation: none; }\n  .miopiik-ctl:hover,\n  .miopiik-ctl:active { filter: none; }\n}\n\n@media (pointer: coarse) {\n  .miopiik-ctl,\n  .miopiik-choice-set > .miopiik-choice { min-block-size: 36px; }\n  .miopiik-choice { padding-inline: 12px; }\n  .miopiik-range > input { block-size: 40px; }\n  [data-iui-input] > input { min-block-size: 40px; }\n  .miopiik-switch {\n    --iui-switch-inline: 45px;\n    --iui-switch-block: 36px;\n    min-block-size: 0;\n  }\n}\n\n@media (forced-colors: active) {\n  .miopiik-ctl,\n  [data-iui-input] > input { border-color: ButtonBorder; }\n  .miopiik-choice-set { border-color: ButtonBorder; }\n  .miopiik-choice[aria-pressed=true],\n  .miopiik-choice[aria-selected=true] {\n    forced-color-adjust: none;\n    border-color: Highlight;\n    background: Highlight;\n    color: HighlightText;\n  }\n  .miopiik-playback-icon { forced-color-adjust: none; }\n  .miopiik-progress-track {\n    forced-color-adjust: none;\n    background: Canvas;\n    border: 1px solid GrayText;\n  }\n  .miopiik-progress-fill { background: Highlight; }\n  .miopiik-ctl:not(.miopiik-switch):focus-visible,\n  [data-iui-input] input:focus-visible { outline: 2px solid Highlight; }\n  .miopiik-switch::before,\n  .miopiik-switch > span { forced-color-adjust: none; }\n  .miopiik-switch::before { background: GrayText; }\n  .miopiik-switch > span { background: ButtonText; }\n  .miopiik-switch[aria-checked=true]::before { background: Highlight; }\n  .miopiik-switch[aria-checked=true] > span { background: HighlightText; }\n  .miopiik-switch:focus-visible::before { outline-color: Highlight; }\n  .miopiik-chart-guide { stroke: GrayText; }\n  .miopiik-chart-area { fill: none; }\n  .miopiik-range > input,\n  .miopiik-range-track { forced-color-adjust: none; }\n  .miopiik-range-track { background: GrayText; }\n  .miopiik-range-fill { background: Highlight; }\n  .miopiik-range[data-iui-range-disabled] .miopiik-range-fill { background: GrayText; }\n  .miopiik-range[data-iui-range-disabled] > input { --iui-thumb-border: GrayText; }\n  .miopiik-range > input {\n    --iui-thumb-border: Highlight;\n    --iui-thumb-fill: Canvas;\n    --iui-thumb-shadow: none;\n  }\n  .miopiik-range > input::-webkit-slider-thumb {\n    box-shadow: none;\n  }\n  .miopiik-range > input::-moz-range-thumb {\n    box-shadow: none;\n  }\n  .miopiik-range > input:focus-visible::-webkit-slider-thumb {\n    outline: 2px solid Highlight;\n    outline-offset: 1px;\n  }\n  .miopiik-range > input:focus-visible::-moz-range-thumb {\n    outline: 2px solid Highlight;\n    outline-offset: 1px;\n  }\n}\n\n/* --- MIO-62：响应式栅格、跨列卡片与表格滚动可发现性 -------------------------\n   声明列数落到 --iui-grid-cols / --iui-grid-gap：宽屏保留声明的 n 列，\n   轨道低于 150px 时按最小列宽自动折叠。数据属性兜底让样式表在宿主未写\n   内联自定义属性时（例如测试用的极简 React 垫片）仍能算出同样结果。 */\n[data-iui-output] { container-type: inline-size; }\n\n.miopiik-grid {\n  --iui-grid-cols: 1;\n  --iui-grid-gap: 10px;\n  display: grid;\n  min-inline-size: 0;\n  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(150px, calc((100% - (var(--iui-grid-cols) - 1) * var(--iui-grid-gap)) / var(--iui-grid-cols)))), 1fr));\n}\n\n.miopiik-grid[data-iui-grid-cols=\"2\"] { --iui-grid-cols: 2; }\n.miopiik-grid[data-iui-grid-cols=\"3\"] { --iui-grid-cols: 3; }\n.miopiik-grid[data-iui-grid-cols=\"4\"] { --iui-grid-cols: 4; }\n.miopiik-grid[data-iui-grid-cols=\"5\"] { --iui-grid-cols: 5; }\n.miopiik-grid[data-iui-grid-cols=\"6\"] { --iui-grid-cols: 6; }\n\n/* 属性值带单位：支持 typed attr 的引擎精确复算间隙，其余引擎退回 10px 名义值。 */\n.miopiik-grid[data-iui-grid-gap] {\n  --iui-grid-gap: attr(data-iui-grid-gap type(<length>), 10px);\n}\n\n/* columns 缺省或 <=1：保持原有 160px 自适应流。 */\n.miopiik-grid-flow { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }\n\n.miopiik-grid > [data-iui-card-span=\"2\"] { grid-column: span 2; }\n.miopiik-grid > [data-iui-card-span=\"3\"] { grid-column: span 3; }\n\n/* 窄容器：跨列卡片铺满整行（用 1 / -1 而不是更大的 span，避免隐式列）。 */\n@container (max-width: 560px) {\n  .miopiik-grid > [data-iui-card-span] { grid-column: 1 / -1; }\n}\n\n/* 表格：保留语义，横向滚动容器可聚焦 + 可键盘滚动 + 真实溢出提示。 */\n.miopiik-table-scroll {\n  max-inline-size: 100%;\n  min-inline-size: 0;\n  overflow-x: auto;\n  overscroll-behavior-x: contain;\n  scrollbar-width: thin;\n  scrollbar-color: var(--iui-control-rail) transparent;\n  -webkit-overflow-scrolling: touch;\n}\n\n.miopiik-table-scroll:focus-visible {\n  outline: 2px solid var(--iui-accent);\n  outline-offset: 2px;\n  border-radius: 4px;\n}\n\n.miopiik-table-scroll::-webkit-scrollbar { block-size: 10px; }\n.miopiik-table-scroll::-webkit-scrollbar-track { background: transparent; }\n.miopiik-table-scroll::-webkit-scrollbar-thumb {\n  border-radius: 999px;\n  background: var(--iui-control-rail);\n}\n\n/* 两端阴影只在真实溢出时出现，提示还有未显示的列。 */\n.miopiik-table-scroll[data-iui-table-overflow=\"1\"] {\n  box-shadow:\n    inset 14px 0 14px -14px color-mix(in srgb, var(--iui-text) 34%, transparent),\n    inset -14px 0 14px -14px color-mix(in srgb, var(--iui-text) 34%, transparent);\n}\n\n.miopiik-table-hint {\n  display: none;\n  color: var(--iui-muted);\n  font-size: 11px;\n  line-height: 1.5;\n  padding-block-start: 4px;\n}\n\n.miopiik-table-scroll[data-iui-table-overflow=\"1\"] .miopiik-table-hint { display: block; }\n\n.miopiik-table-scroll th,\n.miopiik-table-scroll td {\n  min-inline-size: 3.25rem;\n  max-inline-size: 16rem;\n  overflow-wrap: anywhere;\n}\n\n/* 长标题 / 长指标 / 长单元格一律在容器内换行，不制造横向页面溢出。 */\n[data-iui-container=card] { overflow-wrap: anywhere; }\n[data-iui-container=card] > * { min-inline-size: 0; max-inline-size: 100%; }\n[data-iui-output] [data-iui-metric] { min-inline-size: 0; }\n[data-iui-output] [data-iui-metric] > .miopiik-control-label,\n[data-iui-output] [data-iui-metric] > .miopiik-metric-value {\n  min-inline-size: 0;\n  overflow-wrap: anywhere;\n}\n\n@media (pointer: coarse) {\n  .miopiik-table-scroll { scrollbar-width: auto; }\n  .miopiik-table-scroll::-webkit-scrollbar { block-size: 12px; }\n}\n\n@media (forced-colors: active) {\n  .miopiik-table-scroll:focus-visible { outline-color: Highlight; }\n  .miopiik-table-scroll[data-iui-table-overflow=\"1\"] { box-shadow: none; }\n  .miopiik-table-scroll::-webkit-scrollbar-thumb { background: ButtonText; }\n}"
             document.head.appendChild(chrome)
           }
         }
