@@ -23,6 +23,55 @@
 
     const SANS = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
 
+    function IuiNativeButton({ variant = 'outline', size = 'sm', className, ...props }) {
+      const Comp = IUI_UI?.Button
+      if (Comp) return h(Comp, { variant, size, ...(className === undefined ? {} : { className }), ...props })
+      return h('button', { type: 'button', className: className ?? 'miopiik-ctl', ...props })
+    }
+
+    function IuiNativeSwitch({ checked, onChange, label, disabled, ...props }) {
+      const Comp = IUI_UI?.Switch
+      if (Comp) return h(Comp, { checked, onChange, label, disabled, ...props })
+      return h('button', {
+        type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label, disabled,
+        className: 'miopiik-ctl miopiik-switch', onClick: () => { if (!disabled) onChange(!checked) },
+      }, h('span', { 'aria-hidden': true }))
+    }
+
+    function IuiNativeBadge({ tone, text, style }) {
+      const Tag = IUI_UI?.Tag
+      const normalized = tone === undefined || tone === null || tone === '' ? 'neutral' : String(tone)
+      if (Tag) {
+        const mapped = normalized === 'accent' ? 'solid' : normalized
+        return h('span', { 'data-iui-badge': normalized, style: { display: 'inline-block', ...(style ?? {}) } }, h(Tag, { tone: mapped }, text))
+      }
+      const spec = INLINE_TOKENS.describeInlineNode({ type: 'badge', props: { tone: normalized, text } })
+      const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
+      return h('span', { ...spec.attrs, style: { ...spec.style, ...(style ?? {}), background: paint[0], color: paint[1] } }, spec.text)
+    }
+
+    function IuiNativeSegmented({ options, selectedIndex, onSelect, label, disabled }) {
+      const id = React.useId()
+      const Comp = IUI_UI?.SegmentedControl
+      if (Comp && options.length >= 2) {
+        const items = options.map((option, index) => ({ value: String(index), label: String(option?.label ?? '') }))
+        return h(Comp, {
+          id,
+          value: selectedIndex >= 0 && selectedIndex < items.length ? String(selectedIndex) : '',
+          options: items,
+          onChange: (next) => onSelect(Number(next)),
+          label: label || '选项',
+          disabled: disabled === true,
+        })
+      }
+      return h('div', { className: 'miopiik-choices miopiik-choice-set', role: 'group', 'aria-label': label || undefined },
+        ...options.map((option, index) => h('button', {
+          key: `${id}-${index}`, type: 'button', className: 'miopiik-ctl miopiik-choice',
+          'aria-pressed': index === selectedIndex, disabled: disabled === true,
+          onClick: () => onSelect(index),
+        }, String(option?.label ?? ''))))
+    }
+
     const DRAWING_COLORS = {
       text: C.text,
       muted: C.muted,
@@ -506,18 +555,39 @@
         'data-iui-views': '1', 'data-iui-weight': weight,
         style: { display: 'flex', flexDirection: 'column', minWidth: 0, gap: 9, ...WEIGHT_STYLE[weight] },
       },
-      useTabs ? h('div', {
-        className: 'miopiik-choices miopiik-choice-set', role: 'tablist', 'aria-label': typeof title === 'string' ? title : '对照视图',
-      }, ...options.map((option, index) => {
-        const selected = option === active
-        return h('button', {
-          key: option.index, id: `${id}-tab-${option.index}`, type: 'button', role: 'tab',
-          'aria-selected': selected, 'aria-controls': `${id}-panel-${option.index}`,
-          tabIndex: selected || (active === undefined && index === 0) ? 0 : -1,
-          disabled: streaming === true, className: 'miopiik-ctl miopiik-choice',
-          onClick: () => select(option), onKeyDown: (event) => focusOnKey(event, index),
-        }, option.label)
-      })) : null,
+      (() => {
+        if (!useTabs) return null
+        const Tabs = IUI_UI?.SegmentedTabs
+        if (Tabs && active !== undefined) {
+          return h(Tabs, {
+            items: options.map((option) => ({
+              value: String(option.index),
+              label: option.label,
+              id: `${id}-tab-${option.index}`,
+              panelId: `${id}-panel-${option.index}`,
+            })),
+            value: String(active.index),
+            onChange: (value) => {
+              const option = options.find((candidate) => String(candidate.index) === value)
+              if (option !== undefined) select(option)
+            },
+            label: typeof title === 'string' ? title : '对照视图',
+            size: 'sm',
+          })
+        }
+        return h('div', {
+          className: 'miopiik-choices miopiik-choice-set', role: 'tablist', 'aria-label': typeof title === 'string' ? title : '对照视图',
+        }, ...options.map((option, index) => {
+          const selected = option === active
+          return h('button', {
+            key: option.index, id: `${id}-tab-${option.index}`, type: 'button', role: 'tab',
+            'aria-selected': selected, 'aria-controls': `${id}-panel-${option.index}`,
+            tabIndex: selected || (active === undefined && index === 0) ? 0 : -1,
+            disabled: streaming === true, className: 'miopiik-ctl miopiik-choice',
+            onClick: () => select(option), onKeyDown: (event) => focusOnKey(event, index),
+          }, option.label)
+        }))
+      })(),
       active === undefined ? renderIuiNotice('选择一个情景查看对应结果。') : null,
       ...options.map((option) => {
         const selected = option === active
@@ -1515,7 +1585,6 @@
     }
 
     const IUI_FALLBACK_NOTICE = '这部分内容暂不可用。'
-    const IUI_LEGACY_FALLBACK_NOTICE = '这段旧版内容无法完整显示。'
     const IUI_RAW_SUMMARY = '查看原始内容'
     const IUI_RAW_COPY_LABEL = '复制原文'
 
@@ -1601,16 +1670,13 @@
         open
           ? h('div', { key: 'raw-body', style: { marginTop: 6 } },
             h('div', { key: 'raw-hint', 'data-iui-raw-hint': '1', style: { marginBottom: 4 } }, `完整原始内容（共 ${display.length} 个字符）`),
-            h('button', {
+            h(IuiNativeButton, {
               key: 'raw-copy',
-              type: 'button',
+              variant: 'outline',
+              size: 'sm',
               'data-iui-raw-copy': '1',
               onClick: copySource,
-              style: {
-                marginBottom: 6, cursor: 'pointer', font: 'inherit', fontSize: '0.95em',
-                color: C.text, background: 'rgba(127,127,127,0.14)',
-                border: `1px solid ${C.border}`, borderRadius: 4, padding: '2px 8px',
-              },
+              style: { marginBottom: 6 },
             }, IUI_RAW_COPY_LABEL),
             copyState === ''
               ? null
@@ -1658,8 +1724,7 @@
         if (summary === '') return h('span', { ...props, hidden: true })
         return renderIuiNotice(summary, { ...props, 'data-iui-summary': '1' })
       }
-      // 旧 spec 的 fallback 字段不进入读者视图：只给固定中性提示，原文留在可展开披露里。
-      const notice = summary !== '' ? summary : kind === 'legacy' ? IUI_LEGACY_FALLBACK_NOTICE : IUI_FALLBACK_NOTICE
+      const notice = summary !== '' ? summary : IUI_FALLBACK_NOTICE
       return h('div', props, [
         h('div', {
           key: 'notice',
@@ -1894,22 +1959,17 @@
             'div',
             { key, className: 'miopiik-choices miopiik-labeled-control', role: 'group', 'aria-label': label ? textOf(label) : undefined },
             label ? h('span', { className: 'miopiik-control-label' }, textOf(label)) : null,
-            h('div', { className: 'miopiik-choices miopiik-choice-set' }, ...options.map((option, index) =>
-              h(
-                'button',
-                {
-                  key: `${key}-${index}`,
-                  className: 'miopiik-ctl miopiik-choice',
-                  type: 'button',
-                  'aria-pressed': index === selectedIndex,
-                  onClick: () => {
-                    if (binding.scope !== 'state') return
-                    setState((prev) => writeStatePath(prev, binding.key, option.value))
-                  },
-                },
-                String(option.label ?? ''),
-              ),
-            )),
+            h(IuiNativeSegmented, {
+              options,
+              selectedIndex,
+              label: label ? textOf(label) : '选项',
+              onSelect: (index) => {
+                if (binding.scope !== 'state') return
+                const option = options[index]
+                if (option === undefined) return
+                setState((prev) => writeStatePath(prev, binding.key, option.value))
+              },
+            }),
           )
         }
         if (item.type === 'toggle') {
@@ -1922,22 +1982,15 @@
             'label',
             { key, className: 'miopiik-labeled-control miopiik-switch-label', 'data-iui-toggle': on ? 'on' : 'off' },
             label ? h('span', { className: 'miopiik-control-label' }, textOf(label)) : null,
-            h(
-              'button',
-              {
-                key: `${key}-ctl`,
-                className: 'miopiik-ctl miopiik-switch',
-                type: 'button',
-                role: 'switch',
-                'aria-checked': on,
-                'aria-label': ariaLabel,
-                onClick: () => {
-                  if (binding.scope !== 'state') return
-                  setState((prev) => writeStatePath(prev, binding.key, !on))
-                },
+            h(IuiNativeSwitch, {
+              key: `${key}-ctl`,
+              checked: on,
+              label: ariaLabel,
+              onChange: (next) => {
+                if (binding.scope !== 'state') return
+                setState((prev) => writeStatePath(prev, binding.key, next))
               },
-              h('span', { 'aria-hidden': true }),
-            ),
+            }),
           )
         }
         if (item.type === 'slider') {
@@ -1992,6 +2045,11 @@
               const note = resolveText(cp.note)
               const toneColor = (TONE_COLORS[cp.tone] ?? [null, C.text])[1]
               const glyph = { success: '✓', warning: '!', danger: '✕' }[cp.tone] ?? String(index + 1)
+              const dotState = cp.tone === 'success' ? 'done' : cp.tone === 'warning' ? 'warning' : cp.tone === 'danger' ? 'error' : 'idle'
+              const Dot = IUI_UI?.StateDot
+              const dot = Dot
+                ? h(Dot, { state: dotState, appearance: 'step', size: 18 })
+                : h('span', { key: 'dot', style: { boxSizing: 'border-box', width: 18, height: 18, borderRadius: 999, border: `1px solid ${cp.tone ? toneColor : C.border}`, color: cp.tone ? toneColor : C.muted, fontSize: 10, lineHeight: '16px', textAlign: 'center', flex: 'none' } }, glyph)
               const last = index === item.children.length - 1
               return h(
                 'div',
@@ -1999,7 +2057,7 @@
                 h(
                   'div',
                   { key: 'rail', style: { display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' } },
-                  h('span', { key: 'dot', style: { boxSizing: 'border-box', width: 18, height: 18, borderRadius: 999, border: `1px solid ${cp.tone ? toneColor : C.border}`, color: cp.tone ? toneColor : C.muted, fontSize: 10, lineHeight: '16px', textAlign: 'center', flex: 'none' } }, glyph),
+                  dot,
                   last ? null : h('span', { key: 'line', style: { width: 1, flex: '1 1 auto', minHeight: 8, background: C.border, marginTop: 2 } }),
                 ),
                 h(
@@ -2026,9 +2084,7 @@
             if (child.type === 'badge') {
               const text = resolveText(child.props.text)
               if (text === undefined) return fallbackNode(child.fallback, key2, 'span')
-              const spec = INLINE_TOKENS.describeInlineNode({ type: 'badge', props: { ...child.props, text } })
-              const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
-              return h('span', { key: key2, ...spec.attrs, style: { ...spec.style, margin: '0 2px', background: paint[0], color: paint[1] } }, spec.text)
+              return h(IuiNativeBadge, { key: key2, tone: child.props.tone, text: String(text), style: { margin: '0 2px' } })
             }
             if (child.type === 'emphasis') return h(child.props.strong === false ? 'em' : 'strong', { key: key2 }, textOf(resolveText(child.props.text)))
             if (child.type === 'code') {
@@ -2053,8 +2109,7 @@
         if (item.type === 'badge') {
           const text = resolveText(props.text)
           if (text === undefined) return renderIuiNotice(item.fallback, { key, 'data-iui-binding-unavailable': '1' })
-          const tone = TONE_COLORS[props.tone] ?? TONE_COLORS.neutral
-          return h('span', { key, 'data-iui-badge': String(props.tone ?? 'neutral'), style: { display: 'inline-block', padding: '0 6px', borderRadius: 999, fontSize: 11, background: tone[0], color: tone[1] } }, textOf(text))
+          return h(IuiNativeBadge, { key, tone: props.tone, text: textOf(text) })
         }
         if (item.type === 'diagram') return h(IuiDiagram, { key, item, resolve, resolveText, visible })
         if (item.type === 'drawing') return h(IuiDrawing, { key, item, resolve, resolveDataset, scope, visible, updateState, streaming, adaptive })
@@ -2375,10 +2430,10 @@
           const binding = IUI_AST.readBinding(props.bind)
           const value = resolve(props.value)
           const disabled = IUI_AST.localActionValue(state, ast.state, props, value) === undefined
-          return h('button', {
+          return h(IuiNativeButton, {
             key,
-            type: 'button',
-            className: 'miopiik-ctl',
+            variant: 'outline',
+            size: 'sm',
             'data-iui-action': props.action,
             disabled,
             onClick: () => setState((prev) => {
@@ -2433,6 +2488,27 @@
       const children = Array.isArray(item.children) ? item.children : []
       const expanded = open === true
       const weightStyle = weight !== undefined ? WEIGHT_STYLE[weight] : undefined
+      const body = h('div', { id: bodyId, hidden: !expanded, 'data-iui-details-body': expanded ? '1' : undefined, style: { display: expanded ? 'flex' : 'none', flexDirection: 'column', gap: 8, paddingLeft: 2, minWidth: 0 } },
+        ...(expanded ? children.map(render) : []),
+      )
+      const Row = IUI_UI?.DisclosureRow
+      if (Row) {
+        return h(
+          'div',
+          { 'data-iui-details': expanded ? 'open' : 'closed', 'data-iui-weight': weightStyle === undefined ? undefined : weight, style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, ...(weightStyle ?? {}) } },
+          h(Row, {
+            icon: h('span', { 'aria-hidden': true }, '▸'),
+            title: label,
+            open: expanded,
+            expandable: true,
+            expandOnRowClick: true,
+            previewChevron: false,
+            onToggle: () => {
+              if (typeof onToggle === 'function') onToggle()
+            },
+          }, body),
+        )
+      }
       return h(
         'div',
         { 'data-iui-details': expanded ? 'open' : 'closed', 'data-iui-weight': weightStyle === undefined ? undefined : weight, style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, ...(weightStyle ?? {}) } },
@@ -2445,9 +2521,7 @@
             if (typeof onToggle === 'function') onToggle()
           },
         }, h('span', { 'aria-hidden': true }, expanded ? '▾' : '▸'), label),
-        h('div', { id: bodyId, hidden: !expanded, 'data-iui-details-body': expanded ? '1' : undefined, style: { display: expanded ? 'flex' : 'none', flexDirection: 'column', gap: 8, paddingLeft: 2, minWidth: 0 } },
-          ...(expanded ? children.map(render) : []),
-        ),
+        body,
       )
     }
 
@@ -2505,9 +2579,9 @@
       return h(
         'div',
         { 'data-iui-action-wrap': '1', 'data-iui-weight': weightStyle === undefined ? undefined : weight, style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0, ...(weightStyle ?? {}) } },
-        h('button', {
-          type: 'button',
-          className: 'miopiik-ctl',
+        h(IuiNativeButton, {
+          variant: 'outline',
+          size: 'sm',
           'data-iui-action': 'copy',
           'data-iui-copy-bytes': payload.parsed ? String(payload.bytes) : undefined,
           onClick: copy,
@@ -2646,60 +2720,6 @@
       })
     }
 
-    /** 行内样式映射来自 shared/inline-tokens.js（DOM 与 JSX 共用同一份）。 */
-    function applyInlineStyle(element, style) {
-      for (const [name, value] of Object.entries(style)) element.style[name] = value
-    }
-
-    /**
-     * 嫁接专用的纯 DOM 工厂：与 renderInlinePrimitive 共用同一份词法/映射，
-     * 结果作为 document 节点插入原生 Markdown 的 DOM。
-     */
-    function renderInlineDom(kind, payload) {
-      if (typeof document === 'undefined' || document === null || typeof document.createElement !== 'function') return null
-      const spec = INLINE_TOKENS.describeInlineToken(kind, payload)
-      if (spec === null) return null
-      if (spec.kind === 'icon') {
-        const span = document.createElement('span')
-        for (const [name, value] of Object.entries(spec.attrs)) span.setAttribute(name, value)
-        applyInlineStyle(span, spec.style)
-        span.textContent = spec.text
-        return span
-      }
-      if (spec.kind === 'code') {
-        const code = document.createElement('code')
-        applyInlineStyle(code, spec.style)
-        code.textContent = spec.text
-        return code
-      }
-      // badge: tone:文本；tone 省略时按 neutral（历史 token 语义）
-      const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
-      const badge = document.createElement('span')
-      for (const [name, value] of Object.entries(spec.attrs)) badge.setAttribute(name, value)
-      applyInlineStyle(badge, spec.style)
-      badge.style.background = paint[0]
-      badge.style.color = paint[1]
-      badge.textContent = spec.text
-      return badge
-    }
-
-    function renderInlinePrimitive(node) {
-      const props = node?.props ?? {}
-      if (node?.type === 'text') return h('span', null, String(props.text ?? ''))
-      const spec = INLINE_TOKENS.describeInlineNode(node)
-      if (spec !== null) {
-        if (spec.kind === 'badge') {
-          const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
-          return h('span', { ...spec.attrs, style: { ...spec.style, background: paint[0], color: paint[1] } }, spec.text)
-        }
-        if (spec.kind === 'icon') return h('span', { ...spec.attrs, style: spec.style }, spec.text)
-        return h('code', { style: spec.style }, spec.text)
-      }
-      if (node?.type === 'link') return h('a', { href: String(props.href ?? ''), target: '_blank', rel: 'noreferrer noopener', style: { color: C.brand, textDecoration: 'underline' } }, String(props.text ?? ''))
-      if (node?.type === 'emphasis') return h(props.strong === false ? 'em' : 'strong', null, String(props.text ?? ''))
-      return h('span', null, '')
-    }
-
     function readIuiFence(text, streaming) {
       // source 始终随结果带回：整块降级时用它做只读原文披露。
       if (text === '') return { ok: false, errors: ['空内容'], format: 'ml', source: text }
@@ -2711,14 +2731,6 @@
           return { ok: false, errors: ['不是合法 JSON'], format: 'json', source: text }
         }
         if (parsed === null || typeof parsed !== 'object') return { ok: false, errors: ['AST 必须是对象'], format: 'json', source: text }
-        // 历史消息：旧 ink-view 的七 Widget spec（{widget,...}）只读映射到新 AST
-        if (typeof parsed.widget === 'string' && parsed.root === undefined) {
-          const adopted = LEGACY_WIDGETS.adoptLegacySpec(parsed)
-          // 旧 spec 的 fallback 字段不进入读者视图（见 README/MIGRATION 的信任边界）；
-          // 固定提示由 renderIuiFallback 按 format:'legacy' 给出，原文走可展开披露。
-          if (!adopted.ok) return { ok: false, errors: adopted.errors, format: 'legacy', degraded: [], source: text }
-          return { ok: true, doc: adopted.doc, format: 'legacy', degraded: [], source: text }
-        }
         return { ok: true, doc: parsed, format: 'json', degraded: [], source: text }
       }
       const parsed = MIOPIIK_ML.parseMiopiikMl(text, { streaming })
@@ -2770,5 +2782,16 @@
       } catch {
         // 兜底异常也保留原文披露；text 可能尚未赋值，此时不挂披露节点。
         return renderIuiFallback({ errors: ['IUI parse failed'], streaming, source: text })
+      }
+    }
+
+    /** Native `conversation.chat.markdown.fence` layer for iui / html fences. */
+    function IuiFenceLayer({ lang, code, streaming, children }) {
+      try {
+        if (!iuiIsEnabled()) return children
+        if (lang === 'html') return renderHtmlBlock(code) ?? children
+        return renderIuiFence(code, streaming ? 'live' : 'complete')
+      } catch {
+        return children
       }
     }

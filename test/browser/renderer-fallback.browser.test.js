@@ -5,7 +5,6 @@
  *  - 可信的纯文本摘要留在 [data-iui-output="invalid"] 内的 role="status" 元素；
  *  - 原始围栏文本在默认收起的 <details data-iui-raw="1"> 里，**首次展开才挂载**，
  *    展开后呈现完整原文（不截断），只读、可选、可一键复制，不执行、不二次解析；
- *  - 旧 spec 的 fallback 字段不进入读者视图，只出现在原文披露中；
  *  - 流式阶段不出现原文披露；正常内容完全不受影响。
  *
  * 环境没有 Chromium 时整体 skip，而不是伪造断言。
@@ -21,8 +20,6 @@ const skip = chromium === null ? 'chromium not found' : false
 const BAD_ML = '<ui fallback="这张图展示流程关系"></ui>'
 const BAD_JSON = '{"fallback":"未写完的声明"'
 const BAD_ROOT = '{"fallback":"替代结论","root":{"type":"unknown-root"}}'
-const LEGACY_UNMAPPABLE = '{"widget":"mermaid","fallback":"OLD-FALLBACK-SECRET","props":{}}'
-const LEGACY_MAPPABLE = '{"widget":"dataset","fallback":"旧数据集兜底","props":{"columns":["项目","数值"],"rows":[["甲",1],["乙",2]]}}'
 const VALID_CARD = '<ui title="正常卡片"><text>正常内容在这里</text></ui>'
 const STREAM_FALLBACK = '<ui fallback="流式兜底文本"></ui>'
 const STREAM_INVALID_JSON = '{"widget":'
@@ -45,17 +42,17 @@ const RUN = `
     const slots = [];
     const module = plugin.factory(name => {
       if (name === 'react') return React;
-      if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives;
+      if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives;
       throw Error('unexpected module ' + name);
     });
     module.apply({
       effect() {},
       slots: {
-        inject(name, callback) { if (name !== 'plugins.bundle.config') throw Error('wrong slot ' + name); callback() },
+        inject(name, callback) { if (name !== 'plugins.bundle.config' && name !== 'conversation.chat.markdown.fence') throw Error('wrong slot ' + name); callback() },
         register(meta, render) { slots.push({ meta, render }) },
       },
     });
-    const embeds = globalThis.__miopiikMarkdownEmbeds;
+    const embeds = { renderBlock: module.renderBlock, renderBlockStreaming: module.renderBlockStreaming, renderHtmlBlock: module.renderHtmlBlock };
     const rootHost = document.getElementById('root');
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const mount = (raw, options) => {
@@ -151,22 +148,6 @@ const RUN = `
     const badRootHost = mount(${JSON.stringify(BAD_ROOT)});
     report.badRoot = await expand(badRootHost);
     report.badRoot.after.fullEqualsSource = preOf(badRootHost) !== null && preOf(badRootHost).textContent === ${JSON.stringify(BAD_ROOT)};
-
-    // (d) 旧版无法映射：固定中性提示，旧 fallback 字段只在完整原文里
-    const legacyHost = mount(${JSON.stringify(LEGACY_UNMAPPABLE)});
-    report.legacyUnmappable = await expand(legacyHost);
-    report.legacyUnmappable.after.fullEqualsSource = preOf(legacyHost) !== null && preOf(legacyHost).textContent === ${JSON.stringify(LEGACY_UNMAPPABLE)};
-    report.legacyUnmappable.summaryHasSecret = (report.legacyUnmappable.before.summaryText ?? '').includes('OLD-FALLBACK-SECRET');
-    report.legacyUnmappable.rawHasSecret = (report.legacyUnmappable.after.preText ?? '').includes('OLD-FALLBACK-SECRET');
-
-    // (e) 旧版可映射：正常渲染，不进入降级视图
-    const mappedHost = mount(${JSON.stringify(LEGACY_MAPPABLE)});
-    report.legacyMappable = {
-      ok: mappedHost.querySelector('[data-iui-output="ok"]') !== null,
-      text: mappedHost.textContent,
-      hasRaw: mappedHost.querySelector('[data-iui-raw="1"]') !== null,
-      invalid: mappedHost.querySelector('[data-iui-output="invalid"]') !== null,
-    };
 
     // (f) 普通有效卡片：正常渲染，且没有原文披露
     const validHost = mount(${JSON.stringify(VALID_CARD)});
@@ -352,31 +333,6 @@ test('(c) 校验失败（未知根类型）：作者摘要 + 收起原文（展�
   assert.equal(badRoot.before.detailsOpen, false)
   assert.equal(badRoot.before.hasPre, false)
   assert.equal(badRoot.after.fullEqualsSource, true)
-})
-
-test('(d) 旧版不可映射：旧 fallback 字段不进入读者视图，完整原文可展开', { skip }, () => {
-  const { report } = measure()
-  const legacy = report.legacyUnmappable
-  assert.equal(legacy.before.invalid, true)
-  assert.equal(legacy.before.format, 'legacy')
-  assert.equal(legacy.before.summaryText, '这段旧版内容无法完整显示。', '旧 spec fallback 不得作为读者摘要')
-  assert.equal(legacy.summaryHasSecret, false, '可见摘要不能包含 OLD-FALLBACK-SECRET')
-  assert.ok(legacy.before.diagnostics.some((line) => /mermaid/u.test(line)), '诊断应说明旧类型无法映射')
-  assert.equal(legacy.before.hasDetails, true)
-  assert.equal(legacy.before.detailsOpen, false)
-  assert.equal(legacy.before.hasPre, false)
-  assert.equal(legacy.after.fullEqualsSource, true)
-  assert.equal(legacy.rawHasSecret, true, '完整原始 spec 里仍可看到作者写下的 fallback')
-})
-
-test('(e) 旧版可映射 spec 仍正常渲染（无回归）', { skip }, () => {
-  const { report } = measure()
-  const mapped = report.legacyMappable
-  assert.equal(mapped.ok, true, '可映射的旧 spec 应渲染为 data-iui-output="ok"')
-  assert.equal(mapped.invalid, false, '可映射的旧 spec 不应进入降级视图')
-  assert.equal(mapped.hasRaw, false)
-  assert.match(mapped.text, /甲/u)
-  assert.match(mapped.text, /乙/u)
 })
 
 test('(f) 普通有效卡片完全不变（没有原文披露）', { skip }, () => {

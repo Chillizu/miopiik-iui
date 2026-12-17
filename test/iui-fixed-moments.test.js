@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { compileExpr, evaluateExpr } from '../shared/iui-expr.js'
 import { parseMiopiikMl } from '../shared/miopiik-ml.js'
 import { validateAst } from '../shared/iui-ast.js'
-import { splitTrustedBlocks } from '../shared/markdown-segments.js'
+import { iuiBlocks } from './helpers/fences.js'
 
 /**
  * MIO-28 固定钟点与提前量验收。
@@ -19,11 +19,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const fixturePath = join(root, 'test', 'fixtures', 'natural', 'fixed-moments.md')
 const markdown = readFileSync(fixturePath, 'utf8')
 const question = '校车 15:00 发车，要求提前至少 20 分钟到闸口。14:35、14:39、14:40 和 14:41 到，分别赶得上吗？'
-const block = splitTrustedBlocks(markdown).filter((part) => part.kind === 'block')[0]
+const block = iuiBlocks(markdown)[0]
 const parsed = parseMiopiikMl(block.raw)
 const checked = validateAst(parsed.doc)
 const fallback = checked.ast.fallback
-const body = markdown.replace(block.raw, '').trim()
+const body = markdown.replace(block.text, '').trim()
 
 const DEPARTURE = 15 * 60
 /** 独立于 fixture 表达式的复算：提前量以分钟计，20 分钟及以上（含等号）赶得上。 */

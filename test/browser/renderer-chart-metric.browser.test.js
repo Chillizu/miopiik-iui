@@ -32,14 +32,14 @@ const SCENARIO = `
     const slots = [];
     const module = plugin.factory((name) => {
       if (name === 'react') return React;
-      if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives;
+      if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives;
       throw new Error('unexpected module ' + name);
     });
     module.apply({ effect() {}, slots: {
-      inject(name, callback) { if (name !== 'plugins.bundle.config') throw new Error('wrong slot ' + name); callback(); },
+      inject(name, callback) { if (name !== 'plugins.bundle.config' && name !== 'conversation.chat.markdown.fence') throw new Error('wrong slot ' + name); callback(); },
       register() {},
     } });
-    const embeds = globalThis.__miopiikMarkdownEmbeds;
+    const embeds = { renderBlock: module.renderBlock, renderBlockStreaming: module.renderBlockStreaming, renderHtmlBlock: module.renderHtmlBlock };
     const host = document.createElement('div');
     document.getElementById('root').appendChild(host);
     mountElement(embeds.renderBlock(source), host);

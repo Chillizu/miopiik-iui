@@ -29,7 +29,7 @@ const VERBOSE = process.env.MOCK_VERBOSE !== '0'
 const INDENTED_CODE = ['    <ui fallback="code">x</ui>']
 
 /**
- * mixed：卡片前引用式链接 → 合法 iui 卡片 → 卡片后引用定义 + 行内 token +
+ * mixed：卡片前引用式链接 → 合法 iui 卡片 → 卡片后引用定义 +
  * 四空格缩进代码块 + ```js 围栏（后两者里的 <ui> 必须保持代码，不渲染卡片）。
  */
 const MIXED = [
@@ -41,7 +41,7 @@ const MIXED = [
   '<ui fallback="示意"><text>卡片内容</text></ui>',
   '```',
   '',
-  '卡片后再次引用：[引用A][refA]，行内标记示例：{{badge:success:完成}}',
+  '卡片后再次引用：[引用A][refA]，普通文字示例：完成。',
   '',
   '卡片之后的引用定义：',
   '',

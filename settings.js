@@ -27,28 +27,9 @@ function iuiIsEnabled() {
   try { return localStorage.getItem(IUI_PREF_KEY) !== '0' } catch { return true }
 }
 
-// 实验补丁是否在宿主侧生效：由 chat 插件 fork 在加载时置位；原生 DSH 不会有这个标记。
-function hostPatchActive() {
-  try {
-    return globalThis.__miopiikMarkdownEmbedsHost === true
-  } catch {
-    return false
-  }
-}
-
-function iuiRegistry() {
-  const registry = globalThis.__miopiikMarkdownEmbeds
-  return typeof registry?.renderBlock === 'function' && typeof registry?.renderInline === 'function' ? registry : null
-}
-
 // Official primitives when the running DSH shell exposes them; plain token
 // elements otherwise so the page never breaks on a foreign shell.
-let IUI_PRIMITIVES = null
-try {
-  IUI_PRIMITIVES = require('@deepseek-ai/dsh-client-ui-primitives')
-} catch {
-  IUI_PRIMITIVES = null
-}
+const IUI_PRIMITIVES = IUI_UI
 const IuiSwitch = IUI_PRIMITIVES?.Switch
 const IuiButton = IUI_PRIMITIVES?.Button
 
@@ -178,9 +159,6 @@ function IuiPluginPage({ formSource }) {
   const [enabled, setEnabled] = React.useState(iuiIsEnabled)
   const [error, setError] = React.useState('')
   const [copyMessage, setCopyMessage] = React.useState('')
-  const registry = iuiRegistry()
-  const ready = registry !== null
-  const patched = hostPatchActive()
 
   const toggle = () => {
     const next = !enabled
@@ -223,14 +201,14 @@ function IuiPluginPage({ formSource }) {
       h('h3', { style: IUI_PAGE.title }, '实时预览'),
       h(
         'div',
-        { 'data-iui-settings-preview': enabled && ready ? 'live' : 'paused', style: IUI_PAGE.preview },
-        enabled && ready
-          ? registry.renderBlock(IUI_PREVIEW_ML)
+        { 'data-iui-settings-preview': enabled ? 'live' : 'paused', style: IUI_PAGE.preview },
+        enabled
+          ? renderIuiFence(IUI_PREVIEW_ML)
           : h(
               'div',
               { role: 'status', style: { minHeight: 142, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 5, color: 'var(--dsw-alias-label-tertiary)' } },
-              h('strong', { style: { fontSize: 12, fontWeight: 650 } }, ready ? '预览已暂停' : '渲染器未连接'),
-              h('span', { style: { fontSize: 11, textAlign: 'center', overflowWrap: 'anywhere' } }, ready ? '开启「在聊天中显示 IUI」即可恢复预览。' : '请检查插件加载状态后刷新页面。'),
+              h('strong', { style: { fontSize: 12, fontWeight: 650 } }, '预览已暂停'),
+              h('span', { style: { fontSize: 11, textAlign: 'center', overflowWrap: 'anywhere' } }, '开启「在聊天中显示 IUI」即可恢复预览。'),
             ),
       ),
     ),
@@ -238,8 +216,7 @@ function IuiPluginPage({ formSource }) {
       'div',
       { 'data-iui-plugin-status': '1', style: IUI_PAGE.status },
       h('span', { 'data-iui-plugin-version': '1' }, 'v' + IUI_PLUGIN_VERSION),
-      h('span', { 'data-iui-patch-state': patched ? 'loaded' : 'missing' }, patched ? '宿主补丁已加载' : '未检测到补丁 · 仅预览可用'),
-      h('span', { 'data-iui-registry-state': ready ? 'ready' : 'unavailable' }, ready ? '渲染器已连接' : '渲染器未连接'),
+      h('span', { 'data-iui-fence-state': 'native' }, '原生 Markdown 围栏层已接入'),
     ),
     h(
       'section',

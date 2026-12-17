@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { chartMatrix, readBinding, tableMatrix, validateAst } from '../shared/iui-ast.js'
 import { evaluateExpr } from '../shared/iui-expr.js'
 import { parseMiopiikMl } from '../shared/miopiik-ml.js'
 import { IUI_CHARTER, IUI_VISUAL_GUIDANCE } from '../index.js'
-import { splitTrustedBlocks } from '../shared/markdown-segments.js'
+import { iuiBlocks } from './helpers/fences.js'
 
 const compile = (source) => {
   const parsed = parseMiopiikMl(source)
@@ -126,9 +126,8 @@ test('模型常驻章程把用不用交给模型判断，并给出可解析的�
   assert.doesNotMatch(prompt, /优先普通 Markdown/u)
   assert.doesNotMatch(prompt, /展示协议（Extra 层，删掉也不影响主干）/u)
 
-  const blocks = splitTrustedBlocks(IUI_CHARTER + '\n' + IUI_VISUAL_GUIDANCE)
-    .filter((part) => part.kind === 'block')
-    .map((part) => part.raw)
+  const blocks = iuiBlocks(IUI_CHARTER + '\n' + IUI_VISUAL_GUIDANCE)
+    .map((block) => block.raw)
   assert.ok(blocks.length >= 3, '基础约定和增强指引应包含完整围栏示例')
   for (const block of blocks) {
     const parsed = parseMiopiikMl(block)
@@ -160,17 +159,6 @@ test('模型把步骤说明写成正文或 label/desc 时归一到既有属性',
   ])
 })
 
-// fork 是生成物（gitignore、不随仓库分发），干净 clone / CI 里不存在；
-// 存在时才校验 fork 侧补丁，客户端自身的断言始终执行。
-const forkClient = new URL('../upstream/dsh-client-ui-chat-embeds/lib/client.js', import.meta.url)
-
-test('fork 的 inline/block 混排保留全宽布局，避免图表变窄', {
-  skip: existsSync(forkClient) ? false : '未生成 upstream fork（gitignore 生成物），跳过 fork 侧检查',
-}, () => {
-  const fork = readFileSync(forkClient, 'utf8')
-  assert.match(fork, /data-miopiik-block-wrap/u)
-  assert.match(fork, /flexBasis: "100%"/u)
-})
 
 test('客户端块级渲染复用受控 AST 与状态绑定', () => {
   const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')

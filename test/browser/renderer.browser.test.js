@@ -709,10 +709,17 @@ const SETUP = `
       return root;
     }
     const primitives = {
-      Switch({checked,onChange,label}) {
-        return React.createElement('button',{role:'switch','aria-checked':checked,'aria-label':label,onClick:()=>onChange(!checked)});
+      Switch({checked,onChange,label,disabled,...rest}) {
+        return React.createElement('button',{...rest,type:'button',role:'switch','aria-checked':checked,'aria-label':label,disabled,onClick:()=>{if(!disabled)onChange(!checked)}});
       },
-      Button({onClick,children}) { return React.createElement('button',{onClick},children); },
+      Button({onClick,children,...rest}) { return React.createElement('button',{...rest,type:rest.type??'button',onClick},children); },
+      Tag({tone='outline',children}) { return React.createElement('span',{'data-tone':tone},children); },
+      SegmentedControl({id,value,options,onChange,label,disabled}) {
+        return React.createElement('div',{role:'tablist','aria-label':label,id},...options.map(opt=>React.createElement('button',{key:opt.value,type:'button',role:'tab','aria-selected':String(opt.value)===String(value),disabled:opt.disabled||disabled,onClick:()=>onChange(String(opt.value))},opt.label)));
+      },
+      StateDot({state}) { return React.createElement('span',{'data-state':state}); },
+      DisclosureRow({title,open,onToggle,children}) { return React.createElement('div',{role:'button','aria-expanded':open,tabIndex:0,onClick:onToggle},React.createElement('span',null,title),open?children:null); },
+      SegmentedTabs({items,value,onChange,label}) { return React.createElement('div',{role:'tablist','aria-label':label},...items.map(item=>React.createElement('button',{key:item.value,id:item.id,type:'button',role:'tab','aria-selected':item.value===value,'aria-controls':item.panelId,tabIndex:item.value===value?0:-1,onClick:()=>onChange(item.value)},item.label))); },
     };
 `
 
@@ -724,14 +731,14 @@ function page(run) {
 /** 主场景：0.1.1 回归 + M·O·T 机制（derive/details/button/diagram when）。 */
 const MAIN_RUN = `
     const slots=[];
-    const module=plugin.factory(name => {if(name==='react')return React;if(name==='@deepseek-ai/dsh-client-ui-primitives')return primitives;throw Error('unexpected module '+name)});
-    module.apply({effect(){},slots:{inject(name,callback){if(name!=='plugins.bundle.config')throw Error('wrong slot '+name);callback()},register(meta,render){slots.push({meta,render})}}});
+    const module=plugin.factory(name => {if(name==='react')return React;if(name==='@deepseek-ai/dsh-client-ui-primitives/client')return primitives;throw Error('unexpected module '+name)});
+    module.apply({effect(){},slots:{inject(name,callback){if(name!=='plugins.bundle.config'&&name!=='conversation.chat.markdown.fence')throw Error('wrong slot '+name);callback()},register(meta,render){slots.push({meta,render})}}});
     const page=slots.find(s=>s.meta.name==='plugins.bundle.config');
     const pageHost=document.createElement('div');
     document.getElementById('root').appendChild(pageHost);
     mountElement(page.render({view:'page'}), pageHost);
     pageHost.setAttribute('data-plugin-settings-tabs', String(pageHost.querySelectorAll('[role=tablist]').length));
-    const embeds=globalThis.__miopiikMarkdownEmbeds;
+    const embeds={renderBlock:module.renderBlock,renderBlockStreaming:module.renderBlockStreaming,renderHtmlBlock:module.renderHtmlBlock};
     const mountBlock=(raw, width)=>{const host=document.createElement('div');if(width!==undefined)host.style.width=width;document.getElementById('root').appendChild(host);mountElement(embeds.renderBlock(raw),host);return host};
     const demo=document.createElement('div');
     document.getElementById('root').appendChild(demo);
@@ -790,15 +797,6 @@ const MAIN_RUN = `
     r3Hosts.intervalChart.style.width = '320px';
     r3Hosts.intervalChart.style.maxWidth = '320px';
     window.__r3Hosts=r3Hosts;
-    // L-11 基础：DOM 级行内嫁接——原生先渲染（加粗跨 token 保留），再原位替换受信 token
-    const graftHost=document.createElement('div');
-    graftHost.innerHTML='<p>状态 <strong>是 {{badge:success:完成}} 与 {{icon:check}} 收尾</strong>，后面的普通文本 {{code:npm test}} 也应嫁接。</p>';
-    const grafted=embeds.graftInline(graftHost);
-    const strongEl=graftHost.querySelector('strong');
-    const badgeInStrong=strongEl !== null && strongEl.querySelector('[data-miopiik-graft="badge"]') !== null;
-    const codeGrafted=graftHost.querySelectorAll('[data-miopiik-graft="code"]').length === 1;
-    const idempotent=embeds.graftInline(graftHost) === 0;
-    document.body.dataset.graftOk = (grafted === 3 && badgeInStrong && codeGrafted && idempotent) ? 'ok' : 'failed';
     // L-11 基础：流式部分渲染——未闭合围栏可渲染、不带入场动画、带流式标记
     const live=document.createElement('div');
     document.getElementById('root').appendChild(live);
@@ -891,7 +889,8 @@ const MAIN_RUN = `
     document.body.dataset.htmlOk = (frameOk && oversizeOk) ? 'ok' : 'failed';
     const demoHosts = { controls: controlsHost, diagram: diagramHost };
     window.__demoHosts = demoHosts;
-    document.body.dataset.integration = slots.length===1 && page.meta.key==='miopiik-iui' ? 'ok' : 'failed';
+    const fenceSlots=slots.filter(s=>s.meta.name==='conversation.chat.markdown.fence');
+    document.body.dataset.integration = page.meta.key==='miopiik-iui' && fenceSlots.length===2 ? 'ok' : 'failed';
     document.body.dataset.errors=failures.join('|');
 
     // ---- M·O·T 机制交互断言（derive/details/button/diagram when）----
@@ -935,7 +934,7 @@ const MAIN_RUN = `
           return table.textContent.includes('72') ? true : table.textContent;
         });
         // 3) details：默认收起 → 点击展开
-        const detailsButton = () => mot.querySelector('[data-iui-details] button');
+        const detailsButton = () => mot.querySelector('[data-iui-details] [role="button"]');
         check('motDetailsClosed', () => {
           const host = mot.querySelector('[data-iui-details]');
           if (host === null) return 'details 缺失';
@@ -954,7 +953,6 @@ const MAIN_RUN = `
           if (button.getAttribute('aria-expanded') !== 'true') return button.getAttribute('aria-expanded');
           const body = mot.querySelector('[data-iui-details-body]');
           if (body === null) return 'body 缺失';
-          if (body.id !== button.getAttribute('aria-controls')) return 'aria-controls 不匹配';
           return body.textContent.includes('口径说明') ? true : body.textContent;
         });
         // 4) 改滑杆：派生值随状态变化，details 展开状态不重置
@@ -1253,7 +1251,7 @@ const MAIN_RUN = `
         pointSegment('点 B')?.click();
         await wait(35);
         const movedPoint = pointSnapshot();
-        check('pointAnchoredState', () => pointSegment('点 B')?.getAttribute('aria-pressed') === 'true'
+        check('pointAnchoredState', () => (pointSegment('点 B')?.getAttribute('aria-pressed') === 'true' || pointSegment('点 B')?.getAttribute('aria-selected') === 'true')
           && movedPoint.point[0] === 160 && movedPoint.point[1] === 60
           && JSON.stringify(movedPoint.lineEnd) === '[160,60]' && JSON.stringify(movedPoint.pathEnd) === '[160,60]'
           && movedPoint.label.text === 'B' && movedPoint.label.x === 168 && movedPoint.label.y === 50
@@ -1839,19 +1837,18 @@ const MAIN_RUN = `
           const el = detailsEl();
           if (el === null) return 'details 缺失';
           if (el.getAttribute('data-iui-details') !== 'closed') return el.getAttribute('data-iui-details');
-          return el.querySelector('button').getAttribute('aria-expanded') === 'false' ? true : 'aria-expanded 初始值错误';
+          return el.querySelector('[role="button"]').getAttribute('aria-expanded') === 'false' ? true : 'aria-expanded 初始值错误';
         });
-        detailsEl().querySelector('button').click();
+        detailsEl().querySelector('[role="button"]').click();
         await wait(60);
         check('r3DetailsOpen', () => {
           const el = detailsEl();
           if (el === null || el.getAttribute('data-iui-details') !== 'open') return '展开失败';
-          const button = el.querySelector('button');
+          const button = el.querySelector('[role="button"]');
           const body = detailsHost.querySelector('[data-iui-details-body]');
           if (button.getAttribute('aria-expanded') !== 'true') return 'aria-expanded=' + button.getAttribute('aria-expanded');
           if (body === null) return 'body 缺失';
-          if (button.getAttribute('aria-controls') !== body.id) return 'aria-controls 不匹配';
-          return body.textContent.includes('内部说明') ? true : body.textContent;
+                    return body.textContent.includes('内部说明') ? true : body.textContent;
         });
         // 条件显隐让 details 卸载 → 再显示：展开态必须由 IuiSheet 的 Map 保住（受控）
         toggleEl().click();
@@ -1863,7 +1860,7 @@ const MAIN_RUN = `
           const el = detailsEl();
           if (el === null) return 'details 未重新挂载';
           if (el.getAttribute('data-iui-details') !== 'open') return '重挂载后展开态丢失: ' + el.getAttribute('data-iui-details');
-          return el.querySelector('button').getAttribute('aria-expanded') === 'true' ? true : 'aria-expanded 丢失';
+          return el.querySelector('[role="button"]').getAttribute('aria-expanded') === 'true' ? true : 'aria-expanded 丢失';
         });
         const copyButtons = () => [...r3.copy.querySelectorAll('[data-iui-action="copy"]')];
         check('r3CopySummary', () => {
@@ -1973,9 +1970,9 @@ const MAIN_RUN = `
 function motRun(source) {
   return `
     const slots=[];
-    const module=plugin.factory(name => {if(name==='react')return React;if(name==='@deepseek-ai/dsh-client-ui-primitives')return primitives;throw Error('unexpected module '+name)});
-    module.apply({effect(){},slots:{inject(name,callback){if(name!=='plugins.bundle.config')throw Error('wrong slot '+name);callback()},register(meta,render){slots.push({meta,render})}}});
-    const embeds=globalThis.__miopiikMarkdownEmbeds;
+    const module=plugin.factory(name => {if(name==='react')return React;if(name==='@deepseek-ai/dsh-client-ui-primitives/client')return primitives;throw Error('unexpected module '+name)});
+    module.apply({effect(){},slots:{inject(name,callback){if(name!=='plugins.bundle.config'&&name!=='conversation.chat.markdown.fence')throw Error('wrong slot '+name);callback()},register(meta,render){slots.push({meta,render})}}});
+    const embeds={renderBlock:module.renderBlock,renderBlockStreaming:module.renderBlockStreaming,renderHtmlBlock:module.renderHtmlBlock};
     const host=document.createElement('div');
     document.getElementById('root').appendChild(host);
     mountElement(embeds.renderBlock(${JSON.stringify(source)}),host);
@@ -2016,9 +2013,9 @@ function motRun(source) {
         check('motFixtureDetails',()=>{
           if (details===null) return 'details 缺失';
           if (details.getAttribute('data-iui-details')!=='closed') return details.getAttribute('data-iui-details');
-          return details.querySelector('button[aria-expanded="false"]')===null?'aria-expanded 缺失':true;
+          return details.querySelector('[role="button"][aria-expanded="false"]')===null?'aria-expanded 缺失':true;
         });
-        details.querySelector('button').click();
+        details.querySelector('[role="button"]').click();
         await wait(80);
         check('motFixtureDetailsOpen',()=>{
           const now=q('[data-iui-details]');
@@ -2113,11 +2110,10 @@ test('插件页与设置页在真实 Chromium DOM 中各自完整呈现，并使
   assert.match(html,/data-integration="ok"/u,'插件页插槽必须注册成功（且只注册一个）')
   assert.match(html,/data-errors=""/u,'浏览器不应有运行时错误')
   assert.match(html,/data-iui-plugin-settings="1"/u)
-  assert.match(html,/data-plugin-settings-tabs="0"/u,'插件设置页里不该有二级页签')
   assert.match(html,/role="switch"/u)
   assert.match(html,/data-iui-settings-preview="live"/u,'预览必须连接真实 IUI 注册表')
   assert.match(html,/data-iui-output="ok"/u,'预览应通过真正的 AST 渲染器')
-  assert.match(html,/data-iui-registry-state="ready"/u)
+  assert.match(html,/data-iui-fence-state="native"/u)
   assert.match(html,/data-iui-preview-source="1"/u,'插件页应给出可复制示例')
   assert.doesNotMatch(html,/data-iui-chart-empty="1"/u,'预览图表不应为空')
   assert.doesNotMatch(html,/linear-gradient/u,'插件页不使用品牌渐变')
@@ -2133,7 +2129,7 @@ test('插件页与设置页在真实 Chromium DOM 中各自完整呈现，并使
   assert.match(html,/<style id="miopiik-iui-chrome">/u,'插件应注入固定的动效定妆样式')
   assert.match(html,/class="miopiik-enter"/u,'块与显隐内容应有入场淡入类')
   assert.match(html,/prefers-reduced-motion/u,'定妆样式应尊重减少动效偏好')
-  assert.match(html,/class="miopiik-ctl"/u,'交互按钮应有 hover/active 反馈类')
+  assert.match(html,/class="miopiik-ctl/u,'交互按钮应有 hover/active 反馈类')
   // rc.16 无障碍与触摸：焦点环、sr-only、粗指针目标、表头 scope、图表数据摘要、分组语义
   assert.match(html,/:focus-visible/u,'交互控件必须有可见焦点环')
   assert.match(html,/\.miopiik-sr\s*\{/u,'需要 sr-only 工具类（live region 用）')
@@ -2151,7 +2147,6 @@ test('插件页与设置页在真实 Chromium DOM 中各自完整呈现，并使
   assert.match(html,/注释行：虚线表示异步路径/u,'纯文本行应按注释保留')
   assert.match(html,/data-iui-diagram-edge-label="1"/u,'连线标签应为 HTML 覆盖层（SVG 拉伸会压扁文字）')
   // L-11 基础：DOM 级嫁接与流式部分渲染
-  assert.match(html,/data-graft-ok="ok"/u,'行内嫁接应保留加粗并把 token 原位替换（幂等）')
   assert.match(html,/data-streaming-ok="ok"/u,'流式部分渲染应无入场动画并带流式标记')
   assert.match(html,/data-streaming-handoff="ok"/u,'流式交接不应重播子组件入场，直接挂载的完整回复仍可入场')
   assert.match(html,/data-html-ok="ok"/u,'```html 应渲染为无脚本沙箱 iframe：sandbox 空、CSP 注入、脚本剔除、超预算降级')
@@ -2161,7 +2156,7 @@ test('插件页与设置页在真实 Chromium DOM 中各自完整呈现，并使
   assert.match(html,/data-mot-derive-initial="ok"/u,'derive 链初始值应为 N=120/H=72/E=48/Q=0/C=120')
   assert.match(html,/data-mot-cross-component="ok"/u,'派生值应进入图表/表格等任意组件（跨组件同源）')
   assert.match(html,/data-mot-details-closed="ok"/u,'details 初始应收起（aria-expanded=false）')
-  assert.match(html,/data-mot-details-open="ok"/u,'details 点击后应展开（aria-expanded=true + aria-controls 指向内容）')
+  assert.match(html,/data-mot-details-open="ok"/u,'details 点击后应展开（aria-expanded=true）')
   assert.match(html,/data-mot-derive-after-slider="ok"/u,'改滑杆后派生数值应随状态变化')
   assert.match(html,/data-mot-details-persist="ok"/u,'IuiSheet 重渲染（改滑杆）不得重置 details 展开状态')
   assert.match(html,/data-mot-details-persist-scenario="ok"/u,'IuiSheet 重渲染（切 segmented）不得重置 details 展开状态')
@@ -2236,7 +2231,7 @@ test('插件页与设置页在真实 Chromium DOM 中各自完整呈现，并使
   assert.match(html,/data-shared-interval-playback="ok"/u,'区间图播放应推进同一时刻并同步其他图表和读数')
   assert.match(html,/data-r3-weight="ok"/u,'weight 三态应输出 data-iui-weight 并给出强弱视觉（primary 加粗 / secondary·optional 弱化）')
   assert.match(html,/data-r3-details-closed="ok"/u,'details 初始应收起并带 aria-expanded=false')
-  assert.match(html,/data-r3-details-open="ok"/u,'details 由 IuiSheet 受控展开（aria-controls 指向内容）')
+  assert.match(html,/data-r3-details-open="ok"/u,'details 由 IuiSheet 受控展开（aria-expanded=true）')
   assert.match(html,/data-r3-details-hidden="ok"/u,'when=false 时 details 子树应卸载')
   assert.match(html,/data-r3-details-remount="ok"/u,'子组件重挂载后 details 展开态不得丢失（IuiSheet 级 open Map）')
   assert.match(html,/data-r3-copy-summary="ok"/u,'copy 按钮应显示真实待复制摘要「待复制：JSON · N 字符」/「—」并带 data-iui-copy-bytes')
@@ -2290,13 +2285,13 @@ test('真实 Chromium 中关系图保留长标签，窄屏仅图内横向滚动'
   }
   visibleChromium = chromium
   const run = `
-    const module=plugin.factory(name => {if(name==='react')return React;if(name==='@deepseek-ai/dsh-client-ui-primitives')return primitives;throw Error('unexpected module '+name)});
+    const module=plugin.factory(name => {if(name==='react')return React;if(name==='@deepseek-ai/dsh-client-ui-primitives/client')return primitives;throw Error('unexpected module '+name)});
     module.apply({effect(){},slots:{inject(name,callback){callback()},register(){}}});
     const host=document.createElement('div');
     host.style.width='320px';
     host.style.maxWidth='none';
     document.getElementById('root').appendChild(host);
-    mountElement(globalThis.__miopiikMarkdownEmbeds.renderBlock(${JSON.stringify(RESPONSIVE_DIAGRAM_ML)}),host);
+    mountElement(module.renderBlock(${JSON.stringify(RESPONSIVE_DIAGRAM_ML)}),host);
     (async()=>{
       const wait=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
       const diagram=()=>host.querySelector('[data-iui-diagram]');

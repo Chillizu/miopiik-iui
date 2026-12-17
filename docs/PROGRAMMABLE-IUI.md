@@ -1,6 +1,6 @@
 # IUI 标记与示例
 
-`iui` 围栏接受一个 `<ui fallback="文字摘要">…</ui>` 根节点，或一个 `iui/1` JSON AST。基础示例见 [README](../README.zh-CN.md#使用)。行内支持 `{{badge:success:已完成}}`、`{{icon:check}}` 和 `{{code:npm test}}`。行内徽章色调为 `neutral`、`success`、`warning`、`danger`。
+`iui` 围栏接受一个 `<ui fallback="文字摘要">…</ui>` 根节点，或一个 `iui/1` JSON AST。基础示例见 [README](../README.zh-CN.md#使用)。围栏内的段落可使用 `<badge>`、`<icon>`、`<code>`、`<a>` 等行内组件；围栏之外只按原生 Markdown 渲染。
 
 ## 组件
 
@@ -51,4 +51,4 @@
 </drawing>
 ```
 
-IUI 状态作用于当前片段。历史 `ink-view` 只读回放。独立的 `html` 围栏用于静态文档，内容在禁脚本和网络资源的沙箱中显示。
+IUI 状态作用于当前片段。独立的 `html` 围栏用于静态文档，内容在禁脚本和网络资源的沙箱中显示。

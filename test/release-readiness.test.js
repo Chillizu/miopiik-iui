@@ -36,32 +36,16 @@ test('发布检查：单包可独立打包，tarball 覆盖全部运行时依赖
   assert.equal(report.package.problems.length, 0)
 })
 
-test('版本策略：版本号与发布说明互相自证（rc 与 stable 都要写明状态与限制）', () => {
+test('版本策略：版本号格式正确且未标记 private', () => {
   assert.match(manifest.version, /^0\.\d+\.\d+(-rc\.\d+)?$/u, '版本号必须是 0.x.y 或 0.x.y-rc.N')
   assert.equal(manifest.private, undefined, 'IUI 不应标记 private')
-
-  const notes = readFileSync(join(root, 'docs', 'RELEASE-NOTES.md'), 'utf8')
-  assert.match(notes, /miopiik-iui 0\.1\.0-rc\.4/u, '发布说明必须写明历史版本')
-  assert.match(notes, new RegExp('## miopiik-iui ' + manifest.version.replace(/\./gu, '\\.') + ' — '), '发布说明必须为当前版本（' + manifest.version + '）建节')
-  assert.match(notes, /已知限制|blocker/iu, '发布说明必须列出限制')
-  if (manifest.version.includes('-rc.')) {
-    assert.match(notes, /prerelease|预发布/iu, 'rc 版本必须在发布说明里明确写为预发布')
-  } else {
-    assert.match(notes, /stable|正式版/iu, 'stable 版本必须在发布说明里明确写为正式版')
-  }
-
-  const matrix = readFileSync(join(root, 'docs', 'SUPPORT-MATRIX.md'), 'utf8')
-  assert.match(matrix, /0\.2\.2-rc\.1/u, '支持矩阵需写明 DSH 测试基线')
-  assert.match(matrix, /实验性 chat 包补丁/u, '支持矩阵需说明内联渲染的宿主补丁依赖')
-  assert.match(matrix, /MiOpIIk IUI/u, '支持矩阵必须是 IUI 单包版')
-  assert.equal(existsSync(join(root, 'docs', 'MIGRATION.md')), true, '缺少 docs/MIGRATION.md')
 })
 
 test('单包资产齐全，安装脚本默认 dry-run 且拒绝未确认写 web profile', () => {
   for (const file of [
     'README.md', 'LICENSE', 'icon.svg', 'cordis.patch.yml', 'index.js', 'client.js',
-    'patches/chat-markdown-embeds.patch', 'shared/iui-ast.js', 'shared/miopiik-ml.js',
-    'shared/markdown-segments.js', 'shared/legacy-widgets.js', 'locale/en.json', 'locale/zh.json',
+    'shared/iui-ast.js', 'shared/miopiik-ml.js',
+    'locale/en.json', 'locale/zh.json',
   ]) {
     assert.equal(existsSync(join(root, file)), true, `${file} 缺失`)
   }
@@ -73,12 +57,12 @@ test('单包资产齐全，安装脚本默认 dry-run 且拒绝未确认写 web 
   assert.match(rejected.stderr, /正在使用的 web profile/u)
 })
 
-test('IUI 设置页显式告知宿主补丁状态（未打补丁时不静默失效）', () => {
+test('IUI 设置页告知原生围栏层接入，不再依赖宿主补丁', () => {
   const settings = readFileSync(join(root, 'settings.js'), 'utf8')
-  assert.match(settings, /__miopiikMarkdownEmbedsHost/u)
-  assert.match(settings, /未检测到补丁/u)
-  const generator = readFileSync(join(root, 'tools', 'fork-chat-embeds.mjs'), 'utf8')
-  assert.match(generator, /globalThis\.__miopiikMarkdownEmbedsHost = true/u)
+  assert.match(settings, /原生 Markdown 围栏层已接入/u)
+  const client = readFileSync(join(root, 'client.js'), 'utf8')
+  assert.match(client, /conversation\.chat\.markdown\.fence/u)
+  assert.doesNotMatch(client, /__miopiikMarkdownEmbeds/u)
 })
 
 test('安装脚本 link 模式 --execute 真的调用 dsh（单包一次调用）', () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { parseMiopiikMl } from '../shared/miopiik-ml.js'
 import { validateAst } from '../shared/iui-ast.js'
-import { splitTrustedBlocks } from '../shared/markdown-segments.js'
+import { iuiBlocks } from './helpers/fences.js'
 
 /**
  * 自然表达 fixture 的渲染前检查：解析、校验、fallback 语义与阅读流边界。
@@ -28,8 +28,7 @@ for (const name of fixtures) {
   test(`自然表达 fixture ${name}：解析与校验零降级，fallback 可读且不夹带实现细节`, () => {
     const markdown = readFileSync(new URL(name, fixtureDir), 'utf8')
     const body = markdown.replace(/\u0060{3}iui[\s\S]*?\u0060{3}/u, '')
-    const parts = splitTrustedBlocks(markdown)
-    const blocks = parts.filter((part) => part.kind === 'block')
+    const blocks = iuiBlocks(markdown)
     assert.equal(blocks.length, 1, `${name} 应只有一段 iui 块`)
 
     const parsed = parseMiopiikMl(blocks[0].raw)
@@ -40,9 +39,8 @@ for (const name of fixtures) {
     assert.equal(checked.degraded, 0, `${name} AST 阶段出现 ${checked.degraded} 处降级`)
 
     // 阅读流：正文和界面交替出现，界面不是整个回答本身。
-    assert.ok(parts.some((part) => part.kind !== 'block' && (part.raw ?? part.text ?? '').trim() !== ''), `${name} 缺少正文`)
-    const blockStart = markdown.indexOf(blocks[0].raw)
-    assert.ok(blockStart > 0, `${name} 的界面应嵌在正文里，而不是独占整条回答`)
+    assert.ok(body.trim() !== '', `${name} 缺少正文`)
+    assert.ok(blocks[0].start > 0, `${name} 的界面应嵌在正文里，而不是独占整条回答`)
 
     // fallback 是渲染失败时读者仍能读懂的替代文本：非空、不过长、不夹带 Markdown/语法。
     const fallback = checked.ast.fallback ?? ''
@@ -82,7 +80,7 @@ test('固定时刻 fixture 用轻量控件与独立成立的文字，不把同�
   const markdown = readFileSync(new URL('fixed-moments.md', fixtureDir), 'utf8')
   assert.doesNotMatch(markdown, /^\|/gmu, '正文不再用静态表重复组件里的数据')
 
-  const block = splitTrustedBlocks(markdown).filter((part) => part.kind === 'block')[0]
+  const block = iuiBlocks(markdown)[0]
   const checked = validateAst(parseMiopiikMl(block.raw).doc)
   assert.equal(checked.degraded, 0)
   const types = []

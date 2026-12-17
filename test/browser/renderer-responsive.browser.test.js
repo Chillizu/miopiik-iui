@@ -47,11 +47,11 @@ function buildProbeRun() {
     document.getElementById('root').style.width = '100%'
     const module = plugin.factory((name) => {
       if (name === 'react') return React
-      if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives
+      if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives
       throw new Error('unexpected module ' + name)
     })
     module.apply({ effect() {}, slots: { inject(name, callback) { callback() }, register() {} } })
-    const embeds = globalThis.__miopiikMarkdownEmbeds
+    const embeds = { renderBlock: module.renderBlock }
     const fixtures = ${JSON.stringify(fixtures)}
     const widths = ${JSON.stringify(WIDTHS)}
     const stage = document.createElement('div')

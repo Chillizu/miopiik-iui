@@ -225,10 +225,17 @@ export const SETUP = `
       return root;
     }
     const primitives = {
-      Switch({checked,onChange,label}) {
-        return React.createElement('button',{role:'switch','aria-checked':checked,'aria-label':label,onClick:()=>onChange(!checked)});
+      Switch({checked,onChange,label,disabled,...rest}) {
+        return React.createElement('button',{...rest,type:'button',role:'switch','aria-checked':checked,'aria-label':label,disabled,onClick:()=>{if(!disabled)onChange(!checked)}});
       },
-      Button({onClick,children}) { return React.createElement('button',{onClick},children); },
+      Button({onClick,children,...rest}) { return React.createElement('button',{...rest,type:rest.type??'button',onClick},children); },
+      Tag({tone='outline',children}) { return React.createElement('span',{'data-tone':tone},children); },
+      SegmentedControl({id,value,options,onChange,label,disabled}) {
+        return React.createElement('div',{role:'tablist','aria-label':label,id},...options.map(opt=>React.createElement('button',{key:opt.value,type:'button',role:'tab','aria-selected':String(opt.value)===String(value),disabled:opt.disabled||disabled,onClick:()=>onChange(String(opt.value))},opt.label)));
+      },
+      StateDot({state}) { return React.createElement('span',{'data-state':state}); },
+      DisclosureRow({title,open,onToggle,children}) { return React.createElement('div',{role:'button','aria-expanded':open,tabIndex:0,onClick:onToggle},React.createElement('span',null,title),open?children:null); },
+      SegmentedTabs({items,value,onChange,label}) { return React.createElement('div',{role:'tablist','aria-label':label},...items.map(item=>React.createElement('button',{key:item.value,id:item.id,type:'button',role:'tab','aria-selected':item.value===value,'aria-controls':item.panelId,tabIndex:item.value===value?0:-1,onClick:()=>onChange(item.value)},item.label))); },
     };
 `
 

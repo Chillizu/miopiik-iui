@@ -5,7 +5,7 @@ import { Config, IUI_CHARTER, IUI_PROMPT_EXAMPLES, IUI_VISUAL_GUIDANCE, apply } 
 import { ML_TAGS } from '../shared/miopiik-ml.js'
 import { parseMiopiikMl } from '../shared/miopiik-ml.js'
 import { TONES, validateAst } from '../shared/iui-ast.js'
-import { splitTrustedBlocks } from '../shared/markdown-segments.js'
+import { fencedBlocks, iuiBlocks } from './helpers/fences.js'
 
 const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 
@@ -13,15 +13,13 @@ const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 const CHARTER_BUDGET = 2400
 const TOTAL_BUDGET = 8200
 
-const blocksOf = (text) => splitTrustedBlocks(text).filter((part) => part.kind === 'block')
-const stripFence = (block) => block.replace(/^\u0060{3}iui\n/u, '').replace(/\n\u0060{3}$/u, '')
 
 test('常驻章程只留可操作规则与最低语法：无完整示例、体量受预算约束', () => {
   assert.ok(IUI_CHARTER.length > 0)
   assert.ok(IUI_CHARTER.length <= CHARTER_BUDGET, `常驻章程 ${IUI_CHARTER.length} 字符，超过预算 ${CHARTER_BUDGET}`)
   assert.ok(IUI_CHARTER.length + IUI_VISUAL_GUIDANCE.length <= TOTAL_BUDGET, '常驻与按需提示合计超过预算')
   assert.equal(IUI_CHARTER.includes('\u0060\u0060\u0060'), false, '常驻章程不得携带完整代码围栏')
-  assert.equal(blocksOf(IUI_CHARTER).length, 0, '常驻章程不得携带完整示例')
+  assert.equal(iuiBlocks(IUI_CHARTER).length, 0, '常驻章程不得携带完整示例')
   assert.doesNotMatch(IUI_CHARTER, /\n##/u, '常驻章程不写小节标题')
   // 判断权留给模型，不把"优先普通 Markdown"写成硬性默认。
   assert.match(IUI_CHARTER, /由你按内容判断/u)
@@ -31,13 +29,19 @@ test('常驻章程只留可操作规则与最低语法：无完整示例、体�
   assert.match(IUI_CHARTER, /fallback 必填/u)
 })
 
+test('常驻章程写明 iui 围栏的真实写法，避免模型写成 <iui> 标签', () => {
+  assert.match(IUI_CHARTER, /Markdown 代码围栏/u)
+  assert.match(IUI_CHARTER, /三个反引号加 iui 开头/u)
+  assert.match(IUI_CHARTER, /不要用尖括号标签代替围栏/u)
+})
+
 test('常驻提示鼓励主动呈现有用的关系，并要求核对事实和交互边界', () => {
   assert.match(IUI_CHARTER, /无需用户点名 IUI/u)
   assert.doesNotMatch(IUI_CHARTER, /一句话能说清/u)
   assert.match(IUI_CHARTER, /默认值.*对照值.*边界值/u)
   assert.match(IUI_CHARTER, /正文、图、读数和文字回退用同一组结果/u)
   assert.match(IUI_CHARTER, /两个短 view/u)
-  assert.match(IUI_CHARTER, /\{\{badge:warning:待确认\}\}/u)
+  assert.match(IUI_CHARTER, /新版：待确认/u)
 })
 
 test('绘图约束保留：只用主题色、字号 8–64、对齐 start/middle/end', () => {
@@ -75,22 +79,28 @@ test('章程只引用真实支持的组件、图表种类与能力，不承诺�
 
 test('增强视觉默认关闭；开启后才注入完整语法与示例，关闭时提示段为空', () => {
   const sections = []
+  const skills = []
   const ctx = { inject(names, callback) {
-    assert.deepEqual(names, ['systemPrompt'])
-    callback({ systemPrompt: { section(section) { sections.push(section) } } })
+    if (names.join(',') === 'systemPrompt') callback({ systemPrompt: { section(section) { sections.push(section) } } })
+    else if (names.join(',') === 'skills') callback({ skills: { register(skill) { skills.push(skill); return () => {} } } })
+    else throw new Error('unexpected inject: ' + names.join(','))
   } }
   apply(ctx)
+  assert.equal(skills.length, 1)
+  assert.equal(skills[0].name, 'miopiik-iui-syntax')
+  assert.equal(skills[0].content, IUI_VISUAL_GUIDANCE)
   assert.equal(sections.length, 2)
   assert.equal(sections[0].text, IUI_CHARTER)
   assert.equal(sections[1].text(), '')
 
   const enabledSections = []
-  apply({ inject(_names, callback) {
-    callback({ systemPrompt: { section(section) { enabledSections.push(section) } } })
+  apply({ inject(names, callback) {
+    if (names.join(',') === 'systemPrompt') callback({ systemPrompt: { section(section) { enabledSections.push(section) } } })
+    else if (names.join(',') === 'skills') callback({ skills: { register() { return () => {} } } })
   } }, Config({ enhancedVisuals: true }))
   assert.equal(enabledSections[1].text(), IUI_VISUAL_GUIDANCE)
   assert.ok(IUI_VISUAL_GUIDANCE.length > IUI_CHARTER.length, '按需层应比常驻层更详细')
-  const blocks = blocksOf(IUI_VISUAL_GUIDANCE)
+  const blocks = iuiBlocks(IUI_VISUAL_GUIDANCE)
   assert.equal(blocks.length, IUI_PROMPT_EXAMPLES.length, '按需层应带上全部完整示例')
   // 完整属性细节只在按需层，默认上下文不展开。
   for (const detail of ['repeat items=', 'kind="interval"', 'polar(', 'rotate(', 'accumulate(', 'marks', 'cursor', 'scrub']) {
@@ -102,7 +112,9 @@ test('长示例独立成模块，全部可解析、零降级，且不回流到�
   assert.equal(IUI_PROMPT_EXAMPLES.length, 5)
   for (const example of IUI_PROMPT_EXAMPLES) {
     assert.match(example, /\u0060{3}iui\n/u, '示例必须使用 iui 围栏')
-    const parsed = parseMiopiikMl(stripFence(example))
+    const exampleBlock = fencedBlocks(example)[0]
+    assert.ok(exampleBlock !== undefined, '示例必须包含 iui 围栏')
+    const parsed = parseMiopiikMl(exampleBlock.raw)
     assert.equal(parsed.ok, true, parsed.errors?.join('；'))
     assert.deepEqual(parsed.degraded, [], '示例在解析阶段不得降级')
     const checked = validateAst(parsed.doc)

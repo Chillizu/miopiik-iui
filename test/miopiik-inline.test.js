@@ -54,10 +54,11 @@ test('安全：paragraph 里塞块级组件、非法 tone、非 https 链接、�
   assert.equal(serialized.includes('javascript:'), false)
 })
 
-test('IUI 独立注册渲染注册表：客户端只暴露受控 registry，不占用宿主工具面', () => {
+test('客户端注册原生 Markdown 围栏层，不占用宿主工具面', () => {
   const standalone = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-  assert.match(standalone, /globalThis\.__miopiikMarkdownEmbeds\s*=\s*registry/u)
-  assert.match(standalone, /renderBlock: \(raw\) =>/u)
+  assert.match(standalone, /conversation\.chat\.markdown\.fence/u)
+  assert.match(standalone, /IuiFenceLayer/u)
+  assert.doesNotMatch(standalone, /__miopiikMarkdownEmbeds/u)
   // 独立包不引用 Agent 包，也不复活旧展示工具
   assert.equal(standalone.includes('miopiik-dsh'), false)
   assert.doesNotMatch(standalone, /ink_view|ink_chart/u)

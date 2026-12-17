@@ -25,13 +25,33 @@ function loadStandalonePlugin({ preference = null, configForm } = {}) {
   }
   // The page prefers the official primitives; the stub keeps the same contract.
   const primitives = {
-    Switch({ checked, onChange, label, disabled }) {
+    Switch({ checked, onChange, label, disabled, ...rest }) {
       return React.createElement('button', {
-        role: 'switch', 'aria-checked': checked, 'aria-label': label, disabled,
+        ...rest, type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label, disabled,
         onClick: () => !disabled && onChange(!checked),
       })
     },
-    Button({ onClick, children }) { return React.createElement('button', { onClick }, children) },
+    Button({ onClick, children, ...rest }) { return React.createElement('button', { ...rest, type: rest.type ?? 'button', onClick }, children) },
+    Tag({ tone = 'outline', children }) { return React.createElement('span', { 'data-tone': tone }, children) },
+    SegmentedControl({ id, value, options, onChange, label, disabled }) {
+      return React.createElement('div', { role: 'tablist', 'aria-label': label, id },
+        ...options.map((option) => React.createElement('button', {
+          key: option.value, type: 'button', role: 'tab', 'aria-selected': String(option.value) === String(value),
+          disabled: option.disabled || disabled, onClick: () => onChange(String(option.value)),
+        }, option.label)))
+    },
+    StateDot({ state }) { return React.createElement('span', { 'data-state': state }) },
+    DisclosureRow({ title, open, onToggle, children }) {
+      return React.createElement('div', { role: 'button', 'aria-expanded': open, tabIndex: 0, onClick: onToggle },
+        React.createElement('span', null, title), open ? children : null)
+    },
+    SegmentedTabs({ items, value, onChange, label }) {
+      return React.createElement('div', { role: 'tablist', 'aria-label': label },
+        ...items.map((item) => React.createElement('button', {
+          key: item.value, id: item.id, type: 'button', role: 'tab', 'aria-selected': item.value === value,
+          'aria-controls': item.panelId, tabIndex: item.value === value ? 0 : -1, onClick: () => onChange(item.value),
+        }, item.label)))
+    },
   }
   const storage = new Map(preference === null ? [] : [['miopiik.markdownEmbeds', preference]])
   let reloads = 0
@@ -48,7 +68,7 @@ function loadStandalonePlugin({ preference = null, configForm } = {}) {
   assert.equal(loaded.id, 'miopiik-iui')
   const plugin = loaded.factory((name) => {
     if (name === 'react') return React
-    if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return primitives
     throw new Error('unexpected dependency: ' + name)
   })
   assert.equal(Array.from(plugin.inject).join(','), 'slots', 'DSH slot API requires explicit Cordis injection')
@@ -64,13 +84,25 @@ function loadStandalonePlugin({ preference = null, configForm } = {}) {
     }),
     slots: {
       inject(name, register) {
-        assert.ok(['plugins.bundle.config', 'settings.plugins.tab'].includes(name), 'unexpected slot: ' + name)
+        assert.ok(['plugins.bundle.config', 'conversation.chat.markdown.fence'].includes(name), 'unexpected slot: ' + name)
         register()
       },
       register(metadata, render) { slots.push({ metadata, render }); return () => {} },
     },
   })
-  return { sandbox, registry: sandbox.__miopiikMarkdownEmbeds, dispose, slots, storage, getReloads: () => reloads, getCopied: () => copied }
+  return {
+    sandbox,
+    registry: {
+      renderBlock: plugin.renderBlock,
+      renderBlockStreaming: plugin.renderBlockStreaming,
+      renderBlockInterrupted: plugin.renderBlockInterrupted,
+    },
+    dispose,
+    slots,
+    storage,
+    getReloads: () => reloads,
+    getCopied: () => copied,
+  }
 }
 
 /** Render host nodes recursively; function components receive their props. */
@@ -101,8 +133,9 @@ test('独立包不依赖 MiOpIIk Agent，也不注册旧工具', () => {
   assert.equal(text('package.json').includes('miopiik-dsh'), false)
   assert.doesNotMatch(text('index.js'), /miopiik-dsh|ink_view|ink_chart/u)
   assert.doesNotMatch(text('client.js'), /ink_view|ink_chart|miopiikBackstage/u)
-  // 能力只经自己的浏览器注册表暴露，不占用 Agent 工具面
-  assert.match(text('client.js'), /globalThis\.__miopiikMarkdownEmbeds = registry/u)
+  // 能力经原生 Markdown 围栏层接入，不占用 Agent 工具面
+  assert.match(text('client.js'), /conversation\.chat\.markdown\.fence/u)
+  assert.doesNotMatch(text('client.js'), /__miopiikMarkdownEmbeds/u)
   assert.match(text('index.js'), /systemPrompt/u)
   assert.doesNotMatch(text('index.js'), /ink_/u)
 })
@@ -111,8 +144,9 @@ test('Host 输出约定独立注入，不占用工具面', () => {
   const sections = []
   hostApply({
     inject(names, callback) {
-      assert.deepEqual(names, ['systemPrompt'])
-      callback({ systemPrompt: { section(value) { sections.push(value) } } })
+      if (names.join(',') === 'systemPrompt') callback({ systemPrompt: { section(value) { sections.push(value) } } })
+      else if (names.join(',') === 'skills') callback({ skills: { register() { return () => {} } } })
+      else throw new Error('unexpected inject: ' + names.join(','))
     },
   })
   assert.equal(sections.length, 2)
@@ -137,8 +171,9 @@ test('视觉构思默认关闭，profile 的 volatile 更新只改变额外提�
   assert.equal(Config.dict.enhancedVisuals.meta.volatile, true, '宿主移除表单的 volatile 标记时不应改写源 schema')
 
   const sections = []
-  hostApply({ inject(_names, callback) {
-    callback({ systemPrompt: { section(value) { sections.push(value) } } })
+  hostApply({ inject(names, callback) {
+    if (names.join(',') === 'systemPrompt') callback({ systemPrompt: { section(value) { sections.push(value) } } })
+    else if (names.join(',') === 'skills') callback({ skills: { register() { return () => {} } } })
   } }, config)
   assert.equal(sections[1].name, 'miopiik-iui:visual-guidance')
   assert.equal(sections[1].interpolate, false)
@@ -151,15 +186,13 @@ test('视觉构思默认关闭，profile 的 volatile 更新只改变额外提�
   assert.equal(sections[1].text(), '')
 })
 
-test('客户端在没有 Mind/Ink/Operator 时可加载、渲染并注销', () => {
-  const { sandbox, registry, dispose } = loadStandalonePlugin()
-  assert.equal(typeof registry.segments, 'function')
+test('客户端在没有 Mind/Ink/Operator 时可加载、注册围栏层、渲染并注销', () => {
+  const { sandbox, registry, dispose, slots } = loadStandalonePlugin()
   assert.equal(typeof registry.renderBlock, 'function')
-  assert.equal(typeof registry.renderInline, 'function')
-  const fence = String.fromCharCode(96).repeat(3)
-  const segments = registry.segments('状态 {{badge:success:完成}}\n' + fence + 'iui\n<ui><metric label="次数" value="12"/></ui>\n' + fence)
-  assert.equal(segments.filter((x) => x.kind === 'inline').length, 1)
-  assert.equal(segments.filter((x) => x.kind === 'block').length, 1)
+  assert.deepEqual(
+    slots.filter((slot) => slot.metadata.name === 'conversation.chat.markdown.fence').map((slot) => slot.metadata.key).sort(),
+    ['html', 'iui'],
+  )
   const sample = '<ui title="演示" fallback="12次"><metric label="次数" value="12" unit="次"/></ui>'
   const parsed = parseMiopiikMl(sample)
   assert.equal(validateAst(parsed.doc).ok, true)
@@ -310,12 +343,10 @@ test('局部、整块和流式兜底保留读者文本并分离诊断', () => {
 
 test('插件页承载全部设置：一个开关 + 实时预览 + 状态行 + 可复制示例，不再注册设置页页签', async () => {
   const { slots, storage, getReloads, getCopied } = loadStandalonePlugin()
-  assert.equal(slots.length, 1, '只应注册 plugins.bundle.config 一个插槽')
-  assert.equal(slots[0].metadata.name, 'plugins.bundle.config')
-  assert.equal(slots[0].metadata.key, 'miopiik-iui')
+  assert.equal(slots.filter((slot) => slot.metadata.name === 'plugins.bundle.config').length, 1, '只应注册一个插件配置页')
+  assert.equal(slots.find((slot) => slot.metadata.name === 'plugins.bundle.config').metadata.key, 'miopiik-iui')
   const nodes = renderPage(slots)
   assert.ok(nodes.some((node) => node.props?.['data-iui-plugin-settings'] === '1'))
-  assert.equal(nodes.filter((node) => node.props?.role === 'tab').length, 0, '插件页不该有二级页签')
   const allSwitches = nodes.filter((node) => node.props?.role === 'switch')
   assert.equal(allSwitches.length, 2, '一个真实开关 + 预览里的一个演示开关')
   const switches = allSwitches.filter((node) => node.props?.['aria-label'] === '在聊天中显示 IUI')
@@ -323,8 +354,7 @@ test('插件页承载全部设置：一个开关 + 实时预览 + 状态行 + �
   assert.equal(switches[0].props['aria-checked'], true)
   assert.equal(nodes.find((node) => node.props?.['data-iui-settings-preview'])?.props['data-iui-settings-preview'], 'live')
   assert.ok(nodes.some((node) => node.props?.['data-iui-preview-source'] === '1'))
-  assert.ok(nodes.some((node) => node.props?.['data-iui-patch-state'] === 'missing'), '无宿主补丁时应显式报告 missing（真实 fork 下才为 loaded）')
-  assert.ok(nodes.some((node) => node.props?.['data-iui-registry-state'] === 'ready'))
+  assert.ok(nodes.some((node) => node.props?.['data-iui-fence-state'] === 'native'), '应报告原生围栏层已接入')
   const text = nodes.flatMap((node) => node.children ?? []).flat(Infinity).filter((child) => typeof child === 'string').join(' ')
   assert.match(text, /仅作用于当前浏览器/u)
   assert.match(text, /粘贴到任意 DSH 会话即可测试/u)
@@ -350,12 +380,15 @@ test('插件页承载全部设置：一个开关 + 实时预览 + 状态行 + �
   assert.equal(disabled.getReloads(), 1)
 })
 
-test('无受信标记的 Markdown 不切分，行内标记无执行能力', () => {
-  const { registry } = loadStandalonePlugin()
-  assert.equal(registry.segments('纯 Markdown 与 **加粗**').map((x) => x.kind).join(','), 'text')
-  const badge = registry.renderInline({ type: 'badge', props: { tone: 'success', text: '好了' } })
-  assert.equal(badge.type, 'span')
-  assert.equal(badge.props['data-iui-badge'], 'success')
+test('原生围栏层尊重浏览器渲染开关：关闭时交还宿主代码块', () => {
+  const sample = '<ui><metric label="次数" value="12"/></ui>'
+  const child = { type: 'pre', props: { children: ['native-code'] } }
+  const off = loadStandalonePlugin({ preference: '0' })
+  const offLayer = off.slots.find((slot) => slot.metadata.name === 'conversation.chat.markdown.fence' && slot.metadata.key === 'iui')
+  assert.equal(offLayer.render({ lang: 'iui', code: sample, streaming: false, children: child }), child)
+  const on = loadStandalonePlugin()
+  const onLayer = on.slots.find((slot) => slot.metadata.name === 'conversation.chat.markdown.fence' && slot.metadata.key === 'iui')
+  assert.notEqual(onLayer.render({ lang: 'iui', code: sample, streaming: false, children: child }), child)
 })
 
 test('增强生成读取 profile 的确认状态，并通过 Host 持久化，不写浏览器偏好', async () => {

@@ -154,7 +154,7 @@ try {
       check(source.includes('iui') && source.includes('segmented') && source.includes('chart'), 'IUI copyable example incomplete')
       check(copyButtons === 1, 'IUI copy button missing')
       check(/仅作用于当前浏览器/.test(iuiConfigBody), 'IUI switch must be described as browser-local')
-      check(/实验性 DSH Chat Markdown 补丁/.test(iuiConfigBody), 'IUI diagnostics must state the experimental integration')
+      check(/原生 Markdown 围栏层/.test(iuiConfigBody), 'IUI diagnostics must state the native fence integration')
       check(!iuiConfigOverflow, 'IUI settings page overflows at ' + width)
 
       // The one real setting: persistence is browser-local and forces a reload

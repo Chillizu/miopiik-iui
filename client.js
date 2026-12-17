@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const IUI_PLUGIN_VERSION = "0.3.4"
+    const IUI_PLUGIN_VERSION = "0.3.5"
     const C = {
       text: 'var(--dsw-alias-label-primary, #ddd)',
       muted: 'var(--dsw-alias-label-secondary, #999)',
@@ -15,6 +15,7 @@ window.__ModuleLoader__.load({
       idle: 'var(--dsw-alias-state-idle-primary, #999)',
       error: 'var(--dsw-alias-state-error-primary, #d1242f)',
     }
+    const IUI_UI = (() => { try { return require("@deepseek-ai/dsh-client-ui-primitives/client") } catch { return null } })()
     const IUI_EXPR = (() => {
       /**
        * IUI 安全表达式 v1（实验层）：自有 tokenizer + 递归下降解析器 + 纯函数求值。
@@ -2643,32 +2644,16 @@ window.__ModuleLoader__.load({
       return { ML_VERSION, ML_TAGS, parseMiopiikMl }
     })()
     const INLINE_TOKENS = (() => {
-      const { TONES, ICONS } = IUI_AST
+      const { ICONS } = IUI_AST
       /**
-       * 受信行内 token 的唯一词法与映射入口。
-       *
-       * 同一条 `{{kind:payload}}` 文本会被三条路径消费：
-       *   - AST：`splitTrustedMarkdown` 切出 `{kind:'inline', node}`，由渲染器按组件树渲染；
-       *   - DOM：原生 Markdown 定稿后，`graftTrustedInline` 在文本节点里原位替换；
-       *   - JSX：`iui` 块内的行内组件（paragraph/text 子节点）走 React 元素。
-       *
-       * 三条路径必须给出同样的文字、aria 和视觉。历史上 token 语法只认
-       * `badge/icon/code` 三种 kind 与 `neutral/success/warning/danger` 四种 badge tone；
-       * `info/accent` 是 AST 语义色，不在历史 token 语法里。未知 kind、超长/跨行、
-       * 空 payload 都保持字面文本（惰性边界），不报错、不降级成别的组件。
+       * IUI 块内行内组件的文字、图标与样式映射。
+       * 只服务 iui AST 内的 badge/icon/code 节点；正文里的旧 {{...}} token 不再扫描。
        */
-
-      /** 历史 token 语法：kind/payload 边界与旧版逐字一致（payload 1–120 字、不跨行、不含花括号）。 */
-      const INLINE_TOKEN = /\{\{(badge|icon|code):([^{}\n]{1,120}?)\}\}/gu
-
-      /** AST 的 TONES 是权威语义色；token 语法历史上只接受其中四种。 */
-      const HISTORICAL_BADGE_TONES = Object.freeze(['neutral', 'success', 'warning', 'danger'])
-      const INLINE_BADGE_TONES = Object.freeze(TONES.filter((tone) => HISTORICAL_BADGE_TONES.includes(tone)))
 
       /** 与 AST 的图标清单共用同一份来源；新增图标先加在 shared/iui-ast.js。 */
       const INLINE_ICON_NAMES = ICONS
 
-      /** 图标字形映射：AST/DOM/JSX 都从这里取，未知名称回落到 dot。 */
+      /** 图标字形映射：未知名称回落到 dot。 */
       const INLINE_ICON_GLYPHS = Object.freeze({
         check: '✓',
         alert: '!',
@@ -2683,51 +2668,12 @@ window.__ModuleLoader__.load({
         info: 'ℹ',
       })
 
-      /** 行内样式映射：两条渲染路径共用，DOM 侧直接赋值，JSX 侧原样作为 style。 */
       const INLINE_BADGE_STYLE = Object.freeze({ display: 'inline-block', padding: '0 6px', borderRadius: '999px', fontSize: '11px', lineHeight: '18px' })
       const INLINE_ICON_STYLE = Object.freeze({ margin: '0 2px' })
       const INLINE_CODE_STYLE = Object.freeze({ fontFamily: 'ui-monospace, monospace', fontSize: '12px', background: 'rgba(127,127,127,0.14)', borderRadius: '4px', padding: '0 4px' })
 
-      const BADGE_PAYLOAD = new RegExp('^(' + INLINE_BADGE_TONES.join('|') + '):([\\s\\S]+)$', 'u')
-
       /**
-       * 扫描一段文本里的全部 token。返回顺序即出现顺序；未知 token 不在结果里，
-       * 调用方把它当普通文字保留。
-       * @returns {Array<{kind: string, payload: string, token: string, start: number, end: number}>}
-       */
-      function scanInlineTokens(text) {
-        const source = String(text ?? '')
-        const pattern = new RegExp(INLINE_TOKEN.source, 'gu')
-        const matches = []
-        let match = pattern.exec(source)
-        while (match !== null) {
-          matches.push({ kind: match[1], payload: match[2], token: match[0], start: match.index, end: match.index + match[0].length })
-          match = pattern.exec(source)
-        }
-        return matches
-      }
-
-      /**
-       * 解析入口：把词法结果映射为 AST 节点（供 splitTrustedMarkdown 使用）。
-       * 未知 kind 返回 null，调用方必须保留原文字。
-       */
-      function readInlineToken(kind, payload) {
-        if (kind === 'icon') {
-          const name = String(payload ?? '').trim()
-          return { type: 'icon', props: { name, label: name } }
-        }
-        if (kind === 'code') return { type: 'code', props: { text: String(payload ?? '') } }
-        if (kind === 'badge') {
-          const raw = String(payload ?? '').trim()
-          const match = BADGE_PAYLOAD.exec(raw)
-          if (match !== null) return { type: 'badge', props: { tone: match[1], text: match[2].trim() } }
-          return { type: 'badge', props: { tone: 'neutral', text: raw } }
-        }
-        return null
-      }
-
-      /**
-       * 渲染描述：DOM 与 JSX 两条路径共用同一份文字/aria/样式/属性。
+       * 渲染描述：块内行内组件的文字/aria/样式。
        * @returns {{kind: string, text: string, tone: string|null, attrs: object, style: object} | null}
        */
       function describeInlineNode(node) {
@@ -2762,407 +2708,11 @@ window.__ModuleLoader__.load({
         return null
       }
 
-      /** token → 渲染描述；未知 kind 返回 null。 */
-      function describeInlineToken(kind, payload) {
-        const node = readInlineToken(kind, payload)
-        return node === null ? null : describeInlineNode(node)
-      }
-
       /** badge tone → [背景色, 文字色]；调色板由 renderer 提供（主题色），未知 tone 回落 neutral。 */
       function inlineBadgePaint(tone, palette) {
         return Object.hasOwn(palette, tone) ? palette[tone] : palette.neutral
       }
-      return { INLINE_TOKEN, scanInlineTokens, readInlineToken, describeInlineNode, describeInlineToken, inlineBadgePaint }
-    })()
-    const MARKDOWN_SEGMENTS = (() => {
-      const { INLINE_TOKEN: INLINE_TOKEN_SOURCE, readInlineToken, scanInlineTokens } = INLINE_TOKENS
-      /**
-       * Markdown 正文切分：把"受信 token"从普通 Markdown 里切出来，其余原样交给 MarkdownText。
-       *
-       * 只认受控标记，绝不把任意 HTML 当组件：
-       *   - 块级：```iui 围栏（miopiik-ml 或 JSON AST）；```ink-view 仅历史只读兼容
-       *   - 块级容错：模型忘了写围栏时，行首（缩进 0–3 列）独立出现的顶层 <ui>…</ui> 也按受控 ML 解析
-       *     （仍走同一套 AST 校验；解析失败原样保留为文本，不执行任何 HTML）
-       *   - 行内：{{badge:success:已实现}} / {{icon:check}} / {{code:iapi}}
-       *
-       * 设计约束：
-       *   - 只做切分，不做 HTML/JS 解析；未知或格式不正确的 token 原样留在文本里；
-       *   - 切分点只在标记边界，跨标记的 Markdown 结构（如跨越 token 的加粗）会各自渲染——已记录为限制；
-       *   - 返回顺序即渲染顺序，保证"同一行文字混排"；
-       *   - 代码区域（任意语言围栏、未闭合围栏、4 列缩进代码块、行内代码 span）里的 <ui> 与行内
-       *     token 一律原样保留，不产生片段；
-       *   - Markdown 容器（列表 / 引用）边界：只保证容器文本段原样渲染——列表/引用 marker 与缩进
-       *     不被吃掉、块位置正确；不支持容器内嵌卡片，行首是 `- ` / `> ` 等 marker 时的 <ui>
-       *     不识别为裸块，按普通文本渲染。容器内部的缩进代码/围栏仍按上面的代码区域规则保护。
-       */
-
-
-      /** 兼容旧导出：受信行内 token 的词法与解析唯一来源是 shared/inline-tokens.js。 */
-      const INLINE_TOKEN = INLINE_TOKEN_SOURCE
-      // 保留旧正则导出，实际切分由 scanFences 保留外层 Markdown 代码围栏。
-      const BLOCK_FENCE = /^[ \t]{0,3}```(iui|ink-view|html)[ \t]*\r?\n([\s\S]*?)^[ \t]{0,3}```[ \t]*\r?$/gmu
-
-      const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)(\r?\n|$)/gmu
-      const TRUSTED_FENCE = /^(iui|ink-view|html)[ \t]*$/u
-      // 裸 <ui> 兜底识别：只认行首（允许行首空白），块内允许空行，配到最近的 </ui>。
-      // 若最近的 </ui> 之前又出现下一个 <ui\b 开标签，说明首个开标签没有闭合：首段按文本保留，
-      // 从下一处开标签重新扫描（不会吞掉后面合法的裸 UI）。没有 </ui> 就整段原样留文本。
-      // 单个裸 UI 原始长度超过 BARE_UI_MAX 视为未闭合、按文本保留，防病态输入。
-      const BARE_UI_MAX = 65536
-      const BLANK_LINE = /^[ \t]*\r?$/u
-      // 非段落块（标题、分隔线）之后可以直接接缩进代码：缩进代码只不能打断段落。
-      const BLOCK_END_LINE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$)/u
-
-      /** CommonMark 缩进代码行：按 4 列制表位（tab stop 4）计算行首缩进，>= 4 列才算代码。 */
-      function indentedCodeLine(line) {
-        let column = 0
-        for (let index = 0; index < line.length; index += 1) {
-          const char = line[index]
-          if (char === ' ') column += 1
-          else if (char === '\t') column += 4 - (column % 4)
-          else return column >= 4
-        }
-        return false // 纯空白行由 BLANK_LINE 处理，不算缩进代码行
-      }
-
-      /**
-       * 行内代码 span：反引号串按 CommonMark 近似配对（闭合串长度必须相等；不跨空行，
-       * 因为空行会结束段落，行内解析不再继续）。未闭合的反引号按字面处理。
-       * @returns {Array<{start:number, end:number}>} 左闭右开区间
-       */
-      function scanInlineCodeSpans(source) {
-        const spans = []
-        let index = 0
-        while (index < source.length) {
-          if (source[index] === '\\') {
-            index += 2
-            continue
-          }
-          if (source[index] !== '`') {
-            index += 1
-            continue
-          }
-          let open = 1
-          while (source[index + open] === '`') open += 1
-          let cursor = index + open
-          let close = -1
-          while (cursor < source.length) {
-            const char = source[cursor]
-            // 空行 = 段落边界：行内代码不能跨段落
-            if (char === '\n' && /^[ \t]*\r?\n/u.test(source.slice(cursor + 1))) break
-            if (char === '`') {
-              let run = 1
-              while (source[cursor + run] === '`') run += 1
-              if (run === open) {
-                close = cursor
-                break
-              }
-              cursor += run
-              continue
-            }
-            cursor += 1
-          }
-          if (close === -1) {
-            index += open
-            continue
-          }
-          spans.push({ start: index, end: close + open })
-          index = close + open
-        }
-        return spans
-      }
-
-      /**
-       * 缩进代码块（CommonMark 近似）：4 空格或 1 个 tab 起头，空行延续，非缩进行结束。
-       * 缩进代码不能打断段落，所以只能从段首、空行之后或非段落块（标题/分隔线）之后开始。
-       * @returns {Array<{start:number, end:number}>} 左闭右开区间
-       */
-      function scanIndentedCodeBlocks(source) {
-        const ranges = []
-        let position = 0
-        let openStart = -1
-        let previousOpensCode = true
-        while (position < source.length) {
-          const newline = source.indexOf('\n', position)
-          const lineEnd = newline === -1 ? source.length : newline
-          const line = source.slice(position, lineEnd)
-          const blank = BLANK_LINE.test(line)
-          const indented = !blank && indentedCodeLine(line)
-          if (indented && (openStart !== -1 || previousOpensCode)) {
-            if (openStart === -1) openStart = position
-          } else if (blank) {
-            // 空行留在代码块内（若尚未开启，则只是普通空行）
-          } else if (openStart !== -1) {
-            ranges.push({ start: openStart, end: position })
-            openStart = -1
-          }
-          previousOpensCode = blank || BLOCK_END_LINE.test(line)
-          position = newline === -1 ? source.length : newline + 1
-        }
-        if (openStart !== -1) ranges.push({ start: openStart, end: source.length })
-        return ranges
-      }
-
-      /** 一段文本里所有"代码区域"的区间：围栏在 splitMarkdown 里整段保留，这里只管段内代码。 */
-      function codeRanges(source) {
-        if (source === '') return []
-        return [...scanInlineCodeSpans(source), ...scanIndentedCodeBlocks(source)]
-      }
-
-      function overlapsCode(ranges, start, end) {
-        for (const range of ranges) {
-          if (start < range.end && end > range.start) return true
-        }
-        return false
-      }
-
-      function startsInCode(ranges, position) {
-        for (const range of ranges) {
-          if (position >= range.start && position < range.end) return true
-        }
-        return false
-      }
-
-      /** 从行首算起的前导空白列数（tab stop 4），用于判断是否达到缩进代码。 */
-      function leadingColumns(line) {
-        let column = 0
-        for (const char of line) {
-          if (char === ' ') column += 1
-          else if (char === '\t') column += 4 - (column % 4)
-          else break
-        }
-        return column
-      }
-
-      /** 从 from 起（含）找下一个行首候选 <ui：行首缩进必须小于 4 列（4 列起是代码/示例文本，
-       *  包括不能打断段落的段落续行），<ui 后必须是词边界（不是 <uix）。 */
-      function findBareUiStart(source, from) {
-        let lineStart = from === 0 ? 0 : source.lastIndexOf('\n', from - 1) + 1
-        while (lineStart < source.length) {
-          const newline = source.indexOf('\n', lineStart)
-          const lineEnd = newline === -1 ? source.length : newline
-          const line = source.slice(lineStart, lineEnd)
-          const match = /^[ \t]*<ui\b/u.exec(line)
-          if (match !== null && leadingColumns(match[0]) < 4) {
-            const start = lineStart + match[0].length - 3 // '<ui' 的起点
-            if (start >= from) return start
-          }
-          if (newline === -1) return null
-          lineStart = newline + 1
-        }
-        return null
-      }
-
-      /** 在 [from, until) 里找下一个 <ui\b 开标签（不限行首）。 */
-      function findNextUiOpen(source, from, until) {
-        let position = source.indexOf('<ui', from)
-        while (position !== -1 && position < until) {
-          const after = source[position + 3]
-          if (after === undefined || !/[0-9A-Za-z_]/u.test(after)) return position
-          position = source.indexOf('<ui', position + 1)
-        }
-        return -1
-      }
-
-      /**
-       * 裸 <ui> 兜底块：行首候选 + 最近 </ui>；块内允许空行。
-       * 若最近 </ui> 之前又出现下一个开标签，则首个判为未闭合、按文本保留并从下一处开标签重扫；
-       * 没有 </ui> 或超过 BARE_UI_MAX 也按文本保留（不吞后续正文）。
-       * @returns {Array<{start:number, end:number}>} 原始区间的左闭右开区间（含 <ui…</ui>）
-       */
-      function findBareUiBlocks(source, code) {
-        const blocks = []
-        let from = 0
-        while (from < source.length) {
-          const start = findBareUiStart(source, from)
-          if (start === null) break
-          if (startsInCode(code, start)) {
-            from = start + 3
-            continue
-          }
-          const close = source.indexOf('</ui>', start + 3)
-          if (close === -1) break // 之后再无任何闭合标签，整段留文本
-          if (close + 5 - start > BARE_UI_MAX) {
-            from = start + 3
-            continue
-          }
-          const nextOpen = findNextUiOpen(source, start + 3, close)
-          if (nextOpen !== -1) {
-            // 首个开标签未闭合：从下一个开标签重扫，前面的内容留在文本里
-            from = nextOpen
-            continue
-          }
-          blocks.push({ start, end: close + 5 })
-          from = close + 5
-        }
-        return blocks
-      }
-
-      function scanFences(source) {
-        const fences = []
-        let open = null
-        for (const match of source.matchAll(FENCE_LINE)) {
-          const [line, marker, info, newline] = match
-          if (open !== null) {
-            if (marker[0] === open.marker[0] && marker.length >= open.marker.length && /^[ \t]*$/u.test(info)) {
-              open.contentEnd = match.index
-              open.end = match.index + line.length - newline.length
-              open = null
-            }
-            continue
-          }
-          if (marker[0] === '`' && info.includes('`')) continue
-          const trusted = marker === '```' && newline !== '' ? TRUSTED_FENCE.exec(info) : null
-          open = {
-            marker,
-            lang: trusted?.[1] ?? null,
-            start: match.index,
-            contentStart: match.index + line.length,
-            contentEnd: null,
-            end: null,
-          }
-          fences.push(open)
-        }
-        return fences
-      }
-
-      /**
-       * @param text 模型输出的正文
-       * @returns {Array<{kind:'text', text:string} | {kind:'block', raw:string} | {kind:'inline', node:object}>}
-       */
-      function splitTrustedMarkdown(text) {
-        return splitMarkdown(text, true)
-      }
-
-      function pushInlineTokens(text, pushText, parts) {
-        if (text === '') return
-        // 行内代码/缩进代码里的 token 原样保留，不切分
-        const code = codeRanges(text)
-        let cursor = 0
-        for (const match of scanInlineTokens(text)) {
-          if (overlapsCode(code, match.start, match.end)) continue
-          const node = readInlineToken(match.kind, match.payload)
-          if (node === null) continue
-          pushText(text.slice(cursor, match.start))
-          parts.push({ kind: 'inline', node })
-          cursor = match.end
-        }
-        pushText(text.slice(cursor))
-      }
-
-      /** 是否含任何受信标记（用于快速路径：没有标记时行为与原生完全一致）。 */
-      function hasTrustedMarkup(text) {
-        return splitTrustedMarkdown(text).some((part) => part.kind !== 'text')
-      }
-
-      /** 块级专用切分：只按闭合围栏/行首裸 <ui> 分段，行内 token 保持字面量留在文本段里，
-       *  交给 fork 层的「先原生渲染后 DOM 嫁接」（跨 token 完整性根修）。
-       *  其他语言的代码围栏内的内容一律原样保留，不识别。 */
-      function splitTrustedBlocks(text, { includeOpenIui = false } = {}) {
-        return splitMarkdown(text, false, includeOpenIui)
-      }
-
-      function splitMarkdown(text, splitInline, includeOpenIui = false) {
-        const source = String(text ?? '')
-        // 无围栏、无裸 UI，且（块级或没有行内 token）时整段原样返回，避免常见的纯文本路径做案头工作。
-        if (!source.includes('```') && !source.includes('<ui') && (!splitInline || !source.includes('{{'))) {
-          return [{ kind: 'text', text: source }]
-        }
-        const parts = []
-        const pushText = (value) => {
-          if (value === '') return
-          const last = parts[parts.length - 1]
-          if (last?.kind === 'text') last.text += value
-          else parts.push({ kind: 'text', text: value })
-        }
-        const pushPlainText = splitInline ? (value) => pushInlineTokens(value, pushText, parts) : pushText
-        const pushPlain = (plain) => {
-          if (plain === '') return
-          const code = codeRanges(plain)
-          let innerCursor = 0
-          for (const block of findBareUiBlocks(plain, code)) {
-            pushPlainText(plain.slice(innerCursor, block.start))
-            parts.push({ kind: 'block', raw: plain.slice(block.start, block.end), lang: 'ml-bare' })
-            innerCursor = block.end
-          }
-          pushPlainText(plain.slice(innerCursor))
-        }
-
-        let cursor = 0
-        for (const fence of scanFences(source)) {
-          pushPlain(source.slice(cursor, fence.start))
-          if (fence.lang !== null && fence.end !== null) {
-            parts.push({ kind: 'block', raw: source.slice(fence.contentStart, fence.contentEnd), lang: fence.lang })
-          } else if (includeOpenIui && fence.lang === 'iui') {
-            parts.push({ kind: 'block', raw: source.slice(fence.contentStart), lang: fence.lang, open: true })
-          } else {
-            pushText(source.slice(fence.start, fence.end ?? source.length))
-          }
-          cursor = fence.end ?? source.length
-        }
-        pushPlain(source.slice(cursor))
-        return parts.length === 0 ? [{ kind: 'text', text: source }] : parts
-      }
-
-      /**
-       * 流式增量：识别文本尾部未闭合的 iui 围栏。
-       * fork 层在每个流式分片后调用：pre 交给原生 Markdown，live 交给 renderBlockStreaming。
-       * @returns {{pre: string, live: string, hasOpen: boolean}}
-       */
-      function splitStreamingFence(text) {
-        const source = String(text ?? '')
-        const last = scanFences(source).at(-1)
-        if (last?.lang !== 'iui' || last.end !== null) return { pre: source, live: '', hasOpen: false }
-        return { pre: source.slice(0, last.start), live: source.slice(last.contentStart), hasOpen: true }
-      }
-
-      /**
-       * DOM 级行内嫁接（跨 token 完整性根修）：
-       * 让原生 Markdown 先渲染完整文本——加粗/斜体/选中复制/阅读顺序跨 token 保留，
-       * 再把叶子文本节点里的受信 token 原位替换为组件 DOM。
-       * 幂等：嫁接产物带 data-miopiik-graft 标记，重复调用只处理新增文本；
-       * code/pre/script/style 内的 token 保持字面（不识别）。
-       * @param {Element} root 原生 Markdown 渲染结果的根
-       * @param {(kind: 'badge'|'icon'|'code', payload: string) => Element|null} build 组件 DOM 工厂
-       * @returns {number} 本次嫁接的 token 数
-       */
-      function graftTrustedInline(root, build) {
-        if (root === null || root === undefined || typeof root.querySelectorAll !== 'function' || typeof build !== 'function') return 0
-        if (typeof document === 'undefined' || document === null || typeof document.createDocumentFragment !== 'function') return 0
-        let count = 0
-        const SKIP = new Set(['CODE', 'PRE', 'SCRIPT', 'STYLE', 'TEXTAREA'])
-        const graftText = (textNode) => {
-          const text = String(textNode.nodeValue ?? '')
-          const matches = scanInlineTokens(text)
-          if (matches.length === 0) return
-          const frag = document.createDocumentFragment()
-          let cursor = 0
-          for (const match of matches) {
-            if (match.start > cursor) frag.appendChild(document.createTextNode(text.slice(cursor, match.start)))
-            const node = build(match.kind, match.payload)
-            if (node !== null && node !== undefined) {
-              if (typeof node.setAttribute === 'function') node.setAttribute('data-miopiik-graft', match.kind)
-              frag.appendChild(node)
-            } else {
-              // 工厂拒绝时保留原文字，未知/不可渲染 token 不丢内容。
-              frag.appendChild(document.createTextNode(match.token))
-            }
-            count += 1
-            cursor = match.end
-          }
-          if (cursor < text.length) frag.appendChild(document.createTextNode(text.slice(cursor)))
-          if (textNode.parentNode !== null) textNode.parentNode.replaceChild(frag, textNode)
-        }
-        const walk = (element) => {
-          for (const child of Array.from(element.childNodes)) {
-            if (child.nodeType === 3) graftText(child)
-            else if (child.nodeType === 1 && !SKIP.has(String(child.tagName ?? '').toUpperCase()) && child.getAttribute?.('data-miopiik-graft') === null) walk(child)
-          }
-        }
-        walk(root)
-        return count
-      }
-      return { INLINE_TOKEN, BLOCK_FENCE, splitTrustedMarkdown, hasTrustedMarkup, splitTrustedBlocks, splitStreamingFence, graftTrustedInline }
+      return { describeInlineNode, inlineBadgePaint }
     })()
     const DIAGRAM_GEO = (() => {
       /**
@@ -3507,159 +3057,6 @@ window.__ModuleLoader__.load({
       }
       return { FRAME_PRESET_ATTR, readHostTheme, framePresetCss, framePresetStyle }
     })()
-    const LEGACY_WIDGETS = (() => {
-      /**
-       * 旧展示协议 → iui/1 AST 的**只读** adapter。
-       *
-       * 旧会话里模型写的是 fenced ```ink-view + 七种 widget spec。渲染器已经退役，
-       * 但历史消息不能丢：这里把旧 spec 映射成新 AST，再走同一套 validateAst 与新渲染器。
-       * 规则：
-       *  - 只读，绝不写回、不改原始 JSONL；
-       *  - 映射不了的 widget（如 mermaid）返回失败；旧 spec 的 fallback 字段**不进入读者视图**，
-       *    调用方只给固定中性提示 + 原文披露（见 README/MIGRATION 的信任边界）；
-       *  - 所有产出仍要经过 validateAst，预算/安全边界不变。
-       */
-
-      const WIDGET_KINDS = Object.freeze(['dataset', 'graph', 'timeline', 'text', 'choice', 'media', 'layout'])
-
-      let counter = 0
-      const nextId = (prefix) => `${prefix}-${(counter += 1)}`
-
-      function textNode(text) {
-        return { id: nextId('legacy-text'), type: 'text', props: { text: String(text) }, children: [] }
-      }
-
-      function paragraphNode(text) {
-        return { id: nextId('legacy-p'), type: 'paragraph', children: [textNode(text)] }
-      }
-
-      function columnNode(children) {
-        return { id: nextId('legacy-col'), type: 'column', props: { gap: 8 }, children }
-      }
-
-      function labelsOf(columns) {
-        if (!Array.isArray(columns)) return []
-        return columns.map((column) => {
-          if (typeof column === 'string') return column
-          if (column !== null && typeof column === 'object') return String(column.label ?? column.key ?? '')
-          return ''
-        })
-      }
-
-      function tableNode(columns, rows) {
-        return { id: nextId('legacy-table'), type: 'table', props: { columns, rows }, children: [] }
-      }
-
-      function mapDataset(props) {
-        const labels = labelsOf(props.columns)
-        const rows = Array.isArray(props.rows) ? props.rows.filter((row) => Array.isArray(row)) : []
-        if (props.chart !== undefined && props.chart !== false && rows.length > 0) {
-          const series = rows.map((row) => [String(row[0] ?? ''), Number(row[1]) || 0])
-          const rawKind = props.chart === true ? 'bar' : String(props.chart)
-          const kind = rawKind === 'line' || rawKind === 'donut' ? rawKind : 'bar' // 其他旧值降级为柱状；donut 渲染器已原生支持，历史如实回放
-          const propsOut = { kind, series }
-          if (typeof props.source === 'string' && props.source !== '') propsOut.source = props.source
-          return { id: nextId('legacy-chart'), type: 'chart', props: propsOut, children: [] }
-        }
-        if (rows.length === 0) return textNode(labels.join(' / ') || '表格（无数据）')
-        return tableNode(labels, rows.map((row) => row.map((cell) => (cell === null || cell === undefined ? '' : String(cell)))))
-      }
-
-      function mapText(props) {
-        const children = []
-        for (const paragraph of Array.isArray(props.paragraphs) ? props.paragraphs : []) children.push(paragraphNode(paragraph))
-        for (const bullet of Array.isArray(props.bullets) ? props.bullets : []) children.push(paragraphNode(`• ${bullet}`))
-        return children.length === 0 ? null : columnNode(children)
-      }
-
-      function mapTimeline(props) {
-        const items = Array.isArray(props.items) ? props.items : []
-        if (items.length === 0) return null
-        const rows = items.map((item) => [String(item?.at ?? ''), String(item?.label ?? ''), String(item?.note ?? '')])
-        return tableNode(['时间', '事件', '说明'], rows)
-      }
-
-      function mapGraph(props) {
-        const nodes = Array.isArray(props.nodes) ? props.nodes : []
-        const edges = Array.isArray(props.edges) ? props.edges : []
-        const parts = []
-        if (nodes.length > 0) parts.push(tableNode(['节点', '标签', '泳道'], nodes.map((node) => [String(node?.id ?? ''), String(node?.label ?? ''), String(node?.lane ?? '')])))
-        if (edges.length > 0) parts.push(tableNode(['从', '到', '标签'], edges.map((edge) => [String(edge?.from ?? ''), String(edge?.to ?? ''), String(edge?.label ?? '')])))
-        return parts.length === 0 ? null : columnNode(parts)
-      }
-
-      function mapChoice(props) {
-        const actions = Array.isArray(props.actions) ? props.actions : []
-        const options = actions.map((action) => String(action?.label ?? '')).filter(Boolean)
-        return {
-          id: nextId('legacy-callout'),
-          type: 'callout',
-          props: {
-            tone: 'neutral',
-            title: String(props.question ?? ''),
-            text: options.length > 0 ? `选项（v1 只读，点击不会执行）：${options.join(' / ')}` : '选项（v1 只读）',
-          },
-          children: [],
-        }
-      }
-
-      function mapMedia(props) {
-        if (typeof props.url === 'string' && /^https:\/\//u.test(props.url)) {
-          return paragraphNode(`图片：${props.url}`)
-        }
-        if (typeof props.path === 'string') return paragraphNode(`本地图片：${props.path}`)
-        return null
-      }
-
-      function mapLayout(props) {
-        const children = Array.isArray(props.children) ? props.children.map(mapSpec).filter(Boolean) : []
-        if (children.length === 0) return null
-        const direction = props.direction === 'row' ? 'row' : props.direction === 'grid' ? 'grid' : 'column'
-        return { id: nextId('legacy-layout'), type: direction, props: direction === 'grid' && Number.isInteger(props.columns) ? { columns: props.columns } : {}, children }
-      }
-
-      function mapSpec(spec) {
-        if (spec === null || typeof spec !== 'object' || !WIDGET_KINDS.includes(spec.widget)) return null
-        const props = spec.props !== null && typeof spec.props === 'object' ? spec.props : {}
-        switch (spec.widget) {
-          case 'dataset': return mapDataset(props)
-          case 'text': return mapText(props)
-          case 'timeline': return mapTimeline(props)
-          case 'graph': return mapGraph(props)
-          case 'choice': return mapChoice(props)
-          case 'media': return mapMedia(props)
-          case 'layout': return mapLayout(props)
-          default: return null
-        }
-      }
-
-      /**
-       * @param input 旧版 ink-view spec（不可信）
-       * @returns {{ok:true, doc:object, widget:string} | {ok:false, errors:string[], fallback:string}}
-       */
-      function adoptLegacySpec(input) {
-        if (input === null || typeof input !== 'object' || typeof input.widget !== 'string') {
-          return { ok: false, errors: ['不是旧版 widget spec'], fallback: '' }
-        }
-        const fallback = typeof input.fallback === 'string' ? input.fallback : ''
-        if (!WIDGET_KINDS.includes(input.widget)) {
-          return { ok: false, errors: [`旧窗口类型 ${input.widget} 无法映射到新渲染器`], fallback }
-        }
-        const root = mapSpec(input)
-        if (root === null) return { ok: false, errors: [`旧窗口 ${input.widget} 没有可映射内容`], fallback }
-        return {
-          ok: true,
-          widget: input.widget,
-          doc: {
-            version: 'iui/1',
-            title: typeof input.title === 'string' ? input.title : '',
-            state: {},
-            root,
-          },
-        }
-      }
-      return { adoptLegacySpec }
-    })()
 /**
  * Standalone IUI renderer extracted from the verified MiOpIIk RC.
  * Scope: React h/React, IUI_AST, MIOPIIK_ML, C, SANS. No legacy Widget/Ink deps.
@@ -3684,6 +3081,55 @@ window.__ModuleLoader__.load({
     }
 
     const SANS = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
+
+    function IuiNativeButton({ variant = 'outline', size = 'sm', className, ...props }) {
+      const Comp = IUI_UI?.Button
+      if (Comp) return h(Comp, { variant, size, ...(className === undefined ? {} : { className }), ...props })
+      return h('button', { type: 'button', className: className ?? 'miopiik-ctl', ...props })
+    }
+
+    function IuiNativeSwitch({ checked, onChange, label, disabled, ...props }) {
+      const Comp = IUI_UI?.Switch
+      if (Comp) return h(Comp, { checked, onChange, label, disabled, ...props })
+      return h('button', {
+        type: 'button', role: 'switch', 'aria-checked': checked, 'aria-label': label, disabled,
+        className: 'miopiik-ctl miopiik-switch', onClick: () => { if (!disabled) onChange(!checked) },
+      }, h('span', { 'aria-hidden': true }))
+    }
+
+    function IuiNativeBadge({ tone, text, style }) {
+      const Tag = IUI_UI?.Tag
+      const normalized = tone === undefined || tone === null || tone === '' ? 'neutral' : String(tone)
+      if (Tag) {
+        const mapped = normalized === 'accent' ? 'solid' : normalized
+        return h('span', { 'data-iui-badge': normalized, style: { display: 'inline-block', ...(style ?? {}) } }, h(Tag, { tone: mapped }, text))
+      }
+      const spec = INLINE_TOKENS.describeInlineNode({ type: 'badge', props: { tone: normalized, text } })
+      const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
+      return h('span', { ...spec.attrs, style: { ...spec.style, ...(style ?? {}), background: paint[0], color: paint[1] } }, spec.text)
+    }
+
+    function IuiNativeSegmented({ options, selectedIndex, onSelect, label, disabled }) {
+      const id = React.useId()
+      const Comp = IUI_UI?.SegmentedControl
+      if (Comp && options.length >= 2) {
+        const items = options.map((option, index) => ({ value: String(index), label: String(option?.label ?? '') }))
+        return h(Comp, {
+          id,
+          value: selectedIndex >= 0 && selectedIndex < items.length ? String(selectedIndex) : '',
+          options: items,
+          onChange: (next) => onSelect(Number(next)),
+          label: label || '选项',
+          disabled: disabled === true,
+        })
+      }
+      return h('div', { className: 'miopiik-choices miopiik-choice-set', role: 'group', 'aria-label': label || undefined },
+        ...options.map((option, index) => h('button', {
+          key: `${id}-${index}`, type: 'button', className: 'miopiik-ctl miopiik-choice',
+          'aria-pressed': index === selectedIndex, disabled: disabled === true,
+          onClick: () => onSelect(index),
+        }, String(option?.label ?? ''))))
+    }
 
     const DRAWING_COLORS = {
       text: C.text,
@@ -4168,18 +3614,39 @@ window.__ModuleLoader__.load({
         'data-iui-views': '1', 'data-iui-weight': weight,
         style: { display: 'flex', flexDirection: 'column', minWidth: 0, gap: 9, ...WEIGHT_STYLE[weight] },
       },
-      useTabs ? h('div', {
-        className: 'miopiik-choices miopiik-choice-set', role: 'tablist', 'aria-label': typeof title === 'string' ? title : '对照视图',
-      }, ...options.map((option, index) => {
-        const selected = option === active
-        return h('button', {
-          key: option.index, id: `${id}-tab-${option.index}`, type: 'button', role: 'tab',
-          'aria-selected': selected, 'aria-controls': `${id}-panel-${option.index}`,
-          tabIndex: selected || (active === undefined && index === 0) ? 0 : -1,
-          disabled: streaming === true, className: 'miopiik-ctl miopiik-choice',
-          onClick: () => select(option), onKeyDown: (event) => focusOnKey(event, index),
-        }, option.label)
-      })) : null,
+      (() => {
+        if (!useTabs) return null
+        const Tabs = IUI_UI?.SegmentedTabs
+        if (Tabs && active !== undefined) {
+          return h(Tabs, {
+            items: options.map((option) => ({
+              value: String(option.index),
+              label: option.label,
+              id: `${id}-tab-${option.index}`,
+              panelId: `${id}-panel-${option.index}`,
+            })),
+            value: String(active.index),
+            onChange: (value) => {
+              const option = options.find((candidate) => String(candidate.index) === value)
+              if (option !== undefined) select(option)
+            },
+            label: typeof title === 'string' ? title : '对照视图',
+            size: 'sm',
+          })
+        }
+        return h('div', {
+          className: 'miopiik-choices miopiik-choice-set', role: 'tablist', 'aria-label': typeof title === 'string' ? title : '对照视图',
+        }, ...options.map((option, index) => {
+          const selected = option === active
+          return h('button', {
+            key: option.index, id: `${id}-tab-${option.index}`, type: 'button', role: 'tab',
+            'aria-selected': selected, 'aria-controls': `${id}-panel-${option.index}`,
+            tabIndex: selected || (active === undefined && index === 0) ? 0 : -1,
+            disabled: streaming === true, className: 'miopiik-ctl miopiik-choice',
+            onClick: () => select(option), onKeyDown: (event) => focusOnKey(event, index),
+          }, option.label)
+        }))
+      })(),
       active === undefined ? renderIuiNotice('选择一个情景查看对应结果。') : null,
       ...options.map((option) => {
         const selected = option === active
@@ -5177,7 +4644,6 @@ window.__ModuleLoader__.load({
     }
 
     const IUI_FALLBACK_NOTICE = '这部分内容暂不可用。'
-    const IUI_LEGACY_FALLBACK_NOTICE = '这段旧版内容无法完整显示。'
     const IUI_RAW_SUMMARY = '查看原始内容'
     const IUI_RAW_COPY_LABEL = '复制原文'
 
@@ -5263,16 +4729,13 @@ window.__ModuleLoader__.load({
         open
           ? h('div', { key: 'raw-body', style: { marginTop: 6 } },
             h('div', { key: 'raw-hint', 'data-iui-raw-hint': '1', style: { marginBottom: 4 } }, `完整原始内容（共 ${display.length} 个字符）`),
-            h('button', {
+            h(IuiNativeButton, {
               key: 'raw-copy',
-              type: 'button',
+              variant: 'outline',
+              size: 'sm',
               'data-iui-raw-copy': '1',
               onClick: copySource,
-              style: {
-                marginBottom: 6, cursor: 'pointer', font: 'inherit', fontSize: '0.95em',
-                color: C.text, background: 'rgba(127,127,127,0.14)',
-                border: `1px solid ${C.border}`, borderRadius: 4, padding: '2px 8px',
-              },
+              style: { marginBottom: 6 },
             }, IUI_RAW_COPY_LABEL),
             copyState === ''
               ? null
@@ -5320,8 +4783,7 @@ window.__ModuleLoader__.load({
         if (summary === '') return h('span', { ...props, hidden: true })
         return renderIuiNotice(summary, { ...props, 'data-iui-summary': '1' })
       }
-      // 旧 spec 的 fallback 字段不进入读者视图：只给固定中性提示，原文留在可展开披露里。
-      const notice = summary !== '' ? summary : kind === 'legacy' ? IUI_LEGACY_FALLBACK_NOTICE : IUI_FALLBACK_NOTICE
+      const notice = summary !== '' ? summary : IUI_FALLBACK_NOTICE
       return h('div', props, [
         h('div', {
           key: 'notice',
@@ -5556,22 +5018,17 @@ window.__ModuleLoader__.load({
             'div',
             { key, className: 'miopiik-choices miopiik-labeled-control', role: 'group', 'aria-label': label ? textOf(label) : undefined },
             label ? h('span', { className: 'miopiik-control-label' }, textOf(label)) : null,
-            h('div', { className: 'miopiik-choices miopiik-choice-set' }, ...options.map((option, index) =>
-              h(
-                'button',
-                {
-                  key: `${key}-${index}`,
-                  className: 'miopiik-ctl miopiik-choice',
-                  type: 'button',
-                  'aria-pressed': index === selectedIndex,
-                  onClick: () => {
-                    if (binding.scope !== 'state') return
-                    setState((prev) => writeStatePath(prev, binding.key, option.value))
-                  },
-                },
-                String(option.label ?? ''),
-              ),
-            )),
+            h(IuiNativeSegmented, {
+              options,
+              selectedIndex,
+              label: label ? textOf(label) : '选项',
+              onSelect: (index) => {
+                if (binding.scope !== 'state') return
+                const option = options[index]
+                if (option === undefined) return
+                setState((prev) => writeStatePath(prev, binding.key, option.value))
+              },
+            }),
           )
         }
         if (item.type === 'toggle') {
@@ -5584,22 +5041,15 @@ window.__ModuleLoader__.load({
             'label',
             { key, className: 'miopiik-labeled-control miopiik-switch-label', 'data-iui-toggle': on ? 'on' : 'off' },
             label ? h('span', { className: 'miopiik-control-label' }, textOf(label)) : null,
-            h(
-              'button',
-              {
-                key: `${key}-ctl`,
-                className: 'miopiik-ctl miopiik-switch',
-                type: 'button',
-                role: 'switch',
-                'aria-checked': on,
-                'aria-label': ariaLabel,
-                onClick: () => {
-                  if (binding.scope !== 'state') return
-                  setState((prev) => writeStatePath(prev, binding.key, !on))
-                },
+            h(IuiNativeSwitch, {
+              key: `${key}-ctl`,
+              checked: on,
+              label: ariaLabel,
+              onChange: (next) => {
+                if (binding.scope !== 'state') return
+                setState((prev) => writeStatePath(prev, binding.key, next))
               },
-              h('span', { 'aria-hidden': true }),
-            ),
+            }),
           )
         }
         if (item.type === 'slider') {
@@ -5654,6 +5104,11 @@ window.__ModuleLoader__.load({
               const note = resolveText(cp.note)
               const toneColor = (TONE_COLORS[cp.tone] ?? [null, C.text])[1]
               const glyph = { success: '✓', warning: '!', danger: '✕' }[cp.tone] ?? String(index + 1)
+              const dotState = cp.tone === 'success' ? 'done' : cp.tone === 'warning' ? 'warning' : cp.tone === 'danger' ? 'error' : 'idle'
+              const Dot = IUI_UI?.StateDot
+              const dot = Dot
+                ? h(Dot, { state: dotState, appearance: 'step', size: 18 })
+                : h('span', { key: 'dot', style: { boxSizing: 'border-box', width: 18, height: 18, borderRadius: 999, border: `1px solid ${cp.tone ? toneColor : C.border}`, color: cp.tone ? toneColor : C.muted, fontSize: 10, lineHeight: '16px', textAlign: 'center', flex: 'none' } }, glyph)
               const last = index === item.children.length - 1
               return h(
                 'div',
@@ -5661,7 +5116,7 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { key: 'rail', style: { display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' } },
-                  h('span', { key: 'dot', style: { boxSizing: 'border-box', width: 18, height: 18, borderRadius: 999, border: `1px solid ${cp.tone ? toneColor : C.border}`, color: cp.tone ? toneColor : C.muted, fontSize: 10, lineHeight: '16px', textAlign: 'center', flex: 'none' } }, glyph),
+                  dot,
                   last ? null : h('span', { key: 'line', style: { width: 1, flex: '1 1 auto', minHeight: 8, background: C.border, marginTop: 2 } }),
                 ),
                 h(
@@ -5688,9 +5143,7 @@ window.__ModuleLoader__.load({
             if (child.type === 'badge') {
               const text = resolveText(child.props.text)
               if (text === undefined) return fallbackNode(child.fallback, key2, 'span')
-              const spec = INLINE_TOKENS.describeInlineNode({ type: 'badge', props: { ...child.props, text } })
-              const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
-              return h('span', { key: key2, ...spec.attrs, style: { ...spec.style, margin: '0 2px', background: paint[0], color: paint[1] } }, spec.text)
+              return h(IuiNativeBadge, { key: key2, tone: child.props.tone, text: String(text), style: { margin: '0 2px' } })
             }
             if (child.type === 'emphasis') return h(child.props.strong === false ? 'em' : 'strong', { key: key2 }, textOf(resolveText(child.props.text)))
             if (child.type === 'code') {
@@ -5715,8 +5168,7 @@ window.__ModuleLoader__.load({
         if (item.type === 'badge') {
           const text = resolveText(props.text)
           if (text === undefined) return renderIuiNotice(item.fallback, { key, 'data-iui-binding-unavailable': '1' })
-          const tone = TONE_COLORS[props.tone] ?? TONE_COLORS.neutral
-          return h('span', { key, 'data-iui-badge': String(props.tone ?? 'neutral'), style: { display: 'inline-block', padding: '0 6px', borderRadius: 999, fontSize: 11, background: tone[0], color: tone[1] } }, textOf(text))
+          return h(IuiNativeBadge, { key, tone: props.tone, text: textOf(text) })
         }
         if (item.type === 'diagram') return h(IuiDiagram, { key, item, resolve, resolveText, visible })
         if (item.type === 'drawing') return h(IuiDrawing, { key, item, resolve, resolveDataset, scope, visible, updateState, streaming, adaptive })
@@ -6037,10 +5489,10 @@ window.__ModuleLoader__.load({
           const binding = IUI_AST.readBinding(props.bind)
           const value = resolve(props.value)
           const disabled = IUI_AST.localActionValue(state, ast.state, props, value) === undefined
-          return h('button', {
+          return h(IuiNativeButton, {
             key,
-            type: 'button',
-            className: 'miopiik-ctl',
+            variant: 'outline',
+            size: 'sm',
             'data-iui-action': props.action,
             disabled,
             onClick: () => setState((prev) => {
@@ -6095,6 +5547,27 @@ window.__ModuleLoader__.load({
       const children = Array.isArray(item.children) ? item.children : []
       const expanded = open === true
       const weightStyle = weight !== undefined ? WEIGHT_STYLE[weight] : undefined
+      const body = h('div', { id: bodyId, hidden: !expanded, 'data-iui-details-body': expanded ? '1' : undefined, style: { display: expanded ? 'flex' : 'none', flexDirection: 'column', gap: 8, paddingLeft: 2, minWidth: 0 } },
+        ...(expanded ? children.map(render) : []),
+      )
+      const Row = IUI_UI?.DisclosureRow
+      if (Row) {
+        return h(
+          'div',
+          { 'data-iui-details': expanded ? 'open' : 'closed', 'data-iui-weight': weightStyle === undefined ? undefined : weight, style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, ...(weightStyle ?? {}) } },
+          h(Row, {
+            icon: h('span', { 'aria-hidden': true }, '▸'),
+            title: label,
+            open: expanded,
+            expandable: true,
+            expandOnRowClick: true,
+            previewChevron: false,
+            onToggle: () => {
+              if (typeof onToggle === 'function') onToggle()
+            },
+          }, body),
+        )
+      }
       return h(
         'div',
         { 'data-iui-details': expanded ? 'open' : 'closed', 'data-iui-weight': weightStyle === undefined ? undefined : weight, style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, ...(weightStyle ?? {}) } },
@@ -6107,9 +5580,7 @@ window.__ModuleLoader__.load({
             if (typeof onToggle === 'function') onToggle()
           },
         }, h('span', { 'aria-hidden': true }, expanded ? '▾' : '▸'), label),
-        h('div', { id: bodyId, hidden: !expanded, 'data-iui-details-body': expanded ? '1' : undefined, style: { display: expanded ? 'flex' : 'none', flexDirection: 'column', gap: 8, paddingLeft: 2, minWidth: 0 } },
-          ...(expanded ? children.map(render) : []),
-        ),
+        body,
       )
     }
 
@@ -6167,9 +5638,9 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { 'data-iui-action-wrap': '1', 'data-iui-weight': weightStyle === undefined ? undefined : weight, style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0, ...(weightStyle ?? {}) } },
-        h('button', {
-          type: 'button',
-          className: 'miopiik-ctl',
+        h(IuiNativeButton, {
+          variant: 'outline',
+          size: 'sm',
           'data-iui-action': 'copy',
           'data-iui-copy-bytes': payload.parsed ? String(payload.bytes) : undefined,
           onClick: copy,
@@ -6308,60 +5779,6 @@ window.__ModuleLoader__.load({
       })
     }
 
-    /** 行内样式映射来自 shared/inline-tokens.js（DOM 与 JSX 共用同一份）。 */
-    function applyInlineStyle(element, style) {
-      for (const [name, value] of Object.entries(style)) element.style[name] = value
-    }
-
-    /**
-     * 嫁接专用的纯 DOM 工厂：与 renderInlinePrimitive 共用同一份词法/映射，
-     * 结果作为 document 节点插入原生 Markdown 的 DOM。
-     */
-    function renderInlineDom(kind, payload) {
-      if (typeof document === 'undefined' || document === null || typeof document.createElement !== 'function') return null
-      const spec = INLINE_TOKENS.describeInlineToken(kind, payload)
-      if (spec === null) return null
-      if (spec.kind === 'icon') {
-        const span = document.createElement('span')
-        for (const [name, value] of Object.entries(spec.attrs)) span.setAttribute(name, value)
-        applyInlineStyle(span, spec.style)
-        span.textContent = spec.text
-        return span
-      }
-      if (spec.kind === 'code') {
-        const code = document.createElement('code')
-        applyInlineStyle(code, spec.style)
-        code.textContent = spec.text
-        return code
-      }
-      // badge: tone:文本；tone 省略时按 neutral（历史 token 语义）
-      const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
-      const badge = document.createElement('span')
-      for (const [name, value] of Object.entries(spec.attrs)) badge.setAttribute(name, value)
-      applyInlineStyle(badge, spec.style)
-      badge.style.background = paint[0]
-      badge.style.color = paint[1]
-      badge.textContent = spec.text
-      return badge
-    }
-
-    function renderInlinePrimitive(node) {
-      const props = node?.props ?? {}
-      if (node?.type === 'text') return h('span', null, String(props.text ?? ''))
-      const spec = INLINE_TOKENS.describeInlineNode(node)
-      if (spec !== null) {
-        if (spec.kind === 'badge') {
-          const paint = INLINE_TOKENS.inlineBadgePaint(spec.tone, TONE_COLORS)
-          return h('span', { ...spec.attrs, style: { ...spec.style, background: paint[0], color: paint[1] } }, spec.text)
-        }
-        if (spec.kind === 'icon') return h('span', { ...spec.attrs, style: spec.style }, spec.text)
-        return h('code', { style: spec.style }, spec.text)
-      }
-      if (node?.type === 'link') return h('a', { href: String(props.href ?? ''), target: '_blank', rel: 'noreferrer noopener', style: { color: C.brand, textDecoration: 'underline' } }, String(props.text ?? ''))
-      if (node?.type === 'emphasis') return h(props.strong === false ? 'em' : 'strong', null, String(props.text ?? ''))
-      return h('span', null, '')
-    }
-
     function readIuiFence(text, streaming) {
       // source 始终随结果带回：整块降级时用它做只读原文披露。
       if (text === '') return { ok: false, errors: ['空内容'], format: 'ml', source: text }
@@ -6373,14 +5790,6 @@ window.__ModuleLoader__.load({
           return { ok: false, errors: ['不是合法 JSON'], format: 'json', source: text }
         }
         if (parsed === null || typeof parsed !== 'object') return { ok: false, errors: ['AST 必须是对象'], format: 'json', source: text }
-        // 历史消息：旧 ink-view 的七 Widget spec（{widget,...}）只读映射到新 AST
-        if (typeof parsed.widget === 'string' && parsed.root === undefined) {
-          const adopted = LEGACY_WIDGETS.adoptLegacySpec(parsed)
-          // 旧 spec 的 fallback 字段不进入读者视图（见 README/MIGRATION 的信任边界）；
-          // 固定提示由 renderIuiFallback 按 format:'legacy' 给出，原文走可展开披露。
-          if (!adopted.ok) return { ok: false, errors: adopted.errors, format: 'legacy', degraded: [], source: text }
-          return { ok: true, doc: adopted.doc, format: 'legacy', degraded: [], source: text }
-        }
         return { ok: true, doc: parsed, format: 'json', degraded: [], source: text }
       }
       const parsed = MIOPIIK_ML.parseMiopiikMl(text, { streaming })
@@ -6435,6 +5844,17 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Native `conversation.chat.markdown.fence` layer for iui / html fences. */
+    function IuiFenceLayer({ lang, code, streaming, children }) {
+      try {
+        if (!iuiIsEnabled()) return children
+        if (lang === 'html') return renderHtmlBlock(code) ?? children
+        return renderIuiFence(code, streaming ? 'live' : 'complete')
+      } catch {
+        return children
+      }
+    }
+
 /**
  * MiOpIIk IUI — the plugin's own page: Plugins → Installed → MiOpIIk IUI.
  *
@@ -6464,28 +5884,9 @@ function iuiIsEnabled() {
   try { return localStorage.getItem(IUI_PREF_KEY) !== '0' } catch { return true }
 }
 
-// 实验补丁是否在宿主侧生效：由 chat 插件 fork 在加载时置位；原生 DSH 不会有这个标记。
-function hostPatchActive() {
-  try {
-    return globalThis.__miopiikMarkdownEmbedsHost === true
-  } catch {
-    return false
-  }
-}
-
-function iuiRegistry() {
-  const registry = globalThis.__miopiikMarkdownEmbeds
-  return typeof registry?.renderBlock === 'function' && typeof registry?.renderInline === 'function' ? registry : null
-}
-
 // Official primitives when the running DSH shell exposes them; plain token
 // elements otherwise so the page never breaks on a foreign shell.
-let IUI_PRIMITIVES = null
-try {
-  IUI_PRIMITIVES = require('@deepseek-ai/dsh-client-ui-primitives')
-} catch {
-  IUI_PRIMITIVES = null
-}
+const IUI_PRIMITIVES = IUI_UI
 const IuiSwitch = IUI_PRIMITIVES?.Switch
 const IuiButton = IUI_PRIMITIVES?.Button
 
@@ -6615,9 +6016,6 @@ function IuiPluginPage({ formSource }) {
   const [enabled, setEnabled] = React.useState(iuiIsEnabled)
   const [error, setError] = React.useState('')
   const [copyMessage, setCopyMessage] = React.useState('')
-  const registry = iuiRegistry()
-  const ready = registry !== null
-  const patched = hostPatchActive()
 
   const toggle = () => {
     const next = !enabled
@@ -6660,14 +6058,14 @@ function IuiPluginPage({ formSource }) {
       h('h3', { style: IUI_PAGE.title }, '实时预览'),
       h(
         'div',
-        { 'data-iui-settings-preview': enabled && ready ? 'live' : 'paused', style: IUI_PAGE.preview },
-        enabled && ready
-          ? registry.renderBlock(IUI_PREVIEW_ML)
+        { 'data-iui-settings-preview': enabled ? 'live' : 'paused', style: IUI_PAGE.preview },
+        enabled
+          ? renderIuiFence(IUI_PREVIEW_ML)
           : h(
               'div',
               { role: 'status', style: { minHeight: 142, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 5, color: 'var(--dsw-alias-label-tertiary)' } },
-              h('strong', { style: { fontSize: 12, fontWeight: 650 } }, ready ? '预览已暂停' : '渲染器未连接'),
-              h('span', { style: { fontSize: 11, textAlign: 'center', overflowWrap: 'anywhere' } }, ready ? '开启「在聊天中显示 IUI」即可恢复预览。' : '请检查插件加载状态后刷新页面。'),
+              h('strong', { style: { fontSize: 12, fontWeight: 650 } }, '预览已暂停'),
+              h('span', { style: { fontSize: 11, textAlign: 'center', overflowWrap: 'anywhere' } }, '开启「在聊天中显示 IUI」即可恢复预览。'),
             ),
       ),
     ),
@@ -6675,8 +6073,7 @@ function IuiPluginPage({ formSource }) {
       'div',
       { 'data-iui-plugin-status': '1', style: IUI_PAGE.status },
       h('span', { 'data-iui-plugin-version': '1' }, 'v' + IUI_PLUGIN_VERSION),
-      h('span', { 'data-iui-patch-state': patched ? 'loaded' : 'missing' }, patched ? '宿主补丁已加载' : '未检测到补丁 · 仅预览可用'),
-      h('span', { 'data-iui-registry-state': ready ? 'ready' : 'unavailable' }, ready ? '渲染器已连接' : '渲染器未连接'),
+      h('span', { 'data-iui-fence-state': 'native' }, '原生 Markdown 围栏层已接入'),
     ),
     h(
       'section',
@@ -6734,18 +6131,11 @@ function registerIuiSettings(ctx) {
 
     return {
       inject: ["slots"],
+      renderBlock: (raw) => renderIuiFence(raw),
+      renderBlockStreaming: (raw) => renderIuiFence(raw, "live"),
+      renderBlockInterrupted: (raw) => renderIuiFence(raw, "interrupted"),
+      renderHtmlBlock: (raw) => renderHtmlBlock(raw),
       apply(ctx) {
-        const registry = {
-          segments: (text) => MARKDOWN_SEGMENTS.splitTrustedMarkdown(text),
-          segmentsBlocks: (text, options) => MARKDOWN_SEGMENTS.splitTrustedBlocks(text, options),
-          renderInline: (node) => renderInlinePrimitive(node),
-          renderBlock: (raw) => renderIuiFence(raw),
-          renderBlockStreaming: (raw) => renderIuiFence(raw, "live"),
-          renderBlockInterrupted: (raw) => renderIuiFence(raw, "interrupted"),
-          graftInline: (root) => MARKDOWN_SEGMENTS.graftTrustedInline(root, renderInlineDom),
-          renderHtmlBlock: (raw) => renderHtmlBlock(raw),
-          splitStreamingFence: (text) => MARKDOWN_SEGMENTS.splitStreamingFence(text),
-        }
         // 插件自有样式，独立于模型生成内容。
         let chrome = null
         if (typeof document !== "undefined") {
@@ -6756,17 +6146,21 @@ function registerIuiSettings(ctx) {
             document.head.appendChild(chrome)
           }
         }
-        const previous = globalThis.__miopiikMarkdownEmbeds
-        globalThis.__miopiikMarkdownEmbeds = registry
         registerIuiSettings(ctx)
+        if (ctx.slots && typeof ctx.slots.inject === "function") {
+          for (const [key, id] of [
+            ["iui", "miopiik-iui/fence/iui"],
+            ["html", "miopiik-iui/fence/html"],
+          ]) {
+            ctx.slots.inject("conversation.chat.markdown.fence", () => ctx.slots.register({
+              name: "conversation.chat.markdown.fence", key, id,
+            }, IuiFenceLayer))
+          }
+        }
         if (typeof ctx.effect === "function") {
           ctx.effect(() => () => {
             if (chrome !== null && chrome.isConnected) chrome.remove()
-            if (globalThis.__miopiikMarkdownEmbeds === registry) {
-              if (previous === undefined) delete globalThis.__miopiikMarkdownEmbeds
-              else globalThis.__miopiikMarkdownEmbeds = previous
-            }
-          }, "miopiik-iui: embed registry lifecycle")
+          }, "miopiik-iui: styles lifecycle")
         }
       },
     }
