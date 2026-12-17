@@ -39,7 +39,7 @@ MiOpIIk IUI（`miopiik-iui`）为 DeepSeek Harness（DSH）Web 聊天提供交�
 ```
 ~~~
 
-插件页有浏览器本地渲染开关和可选的 `enhancedVisuals` 提示设置，后者默认关闭；开启后会把长示例与完整属性说明注入提示词，常驻章程保持最小。状态、图表和绘图语法见[标记与示例](docs/PROGRAMMABLE-IUI.md)。柱图使用真实零基线，负值向下；环图遇到负值或合计不为正时显示明确提示并保留原始数值，不画环；metric 的 `delta` 只在显式 `tone` 下着色。
+插件页有浏览器本地渲染开关、`encouragement` 鼓励程度设置（克制 / 平衡 / 积极，默认平衡）和可选的 `enhancedVisuals` 提示设置，后者默认关闭；鼓励程度调整常驻章程对模型使用 IUI 的主动程度，开启 `enhancedVisuals` 后会把长示例与完整属性说明注入提示词，常驻章程保持最小。状态、图表和绘图语法见[标记与示例](docs/PROGRAMMABLE-IUI.md)。柱图使用真实零基线，负值向下；环图遇到负值或合计不为正时显示明确提示并保留原始数值，不画环；metric 的 `delta` 只在显式 `tone` 下着色。
 
 ## 已知限制
 

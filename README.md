@@ -39,7 +39,7 @@ Insert an `iui` fence. A block that cannot be parsed or validated shows a readab
 ```
 ~~~
 
-The plugin page has a browser-local rendering switch and the optional `enhancedVisuals` prompt setting, which defaults to off; enabling it injects the worked examples and full property reference into the prompt, while the always-on charter stays minimal. See the [markup and examples](docs/PROGRAMMABLE-IUI.md) for local state, charts, and drawing. Bar charts use a real zero baseline and keep negative values below it. A donut chart with negative values or a non-positive total shows an explicit notice with the original numbers instead of a ring. A metric `delta` stays neutral unless an explicit `tone` gives it meaning.
+The plugin page has a browser-local rendering switch, an `encouragement` setting (`restrained` / `balanced` / `eager`, default `balanced`) that adjusts how often the model is prompted to use IUI, and the optional `enhancedVisuals` prompt setting, which defaults to off; enabling it injects the worked examples and full property reference into the prompt, while the always-on charter stays minimal. See the [markup and examples](docs/PROGRAMMABLE-IUI.md) for local state, charts, and drawing. Bar charts use a real zero baseline and keep negative values below it. A donut chart with negative values or a non-positive total shows an explicit notice with the original numbers instead of a ring. A metric `delta` stays neutral unless an explicit `tone` gives it meaning.
 
 ## Known limitations
 

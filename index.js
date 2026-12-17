@@ -12,7 +12,7 @@ export { IUI_PROMPT_EXAMPLES }
  */
 export const IUI_CHARTER = [
   '按用户原话答。Markdown 文字和嵌入图形共用一条阅读流；是否出现、放在哪个段落，由你按内容判断。用户只要一句话或纯文字时就用文字；明确要看图或亲手试时，给能回答问题的最小图形或组件。无需介绍格式，也不要为了画界面去查源码；需要完整语法或示例时可调用 miopiik-iui-syntax skill。',
-  '位置、路径、变化或数量关系明显更容易看懂时，直接在相关段落给读者一块小界面，无需用户点名 IUI。一个关键状态可直接写明，例如「新版：待确认」；进度未知就照实写；几项固定事实直接用小表；分类差异用柱图，趋势用折线，区间重叠用时间轴，空间结构用 drawing，流向用 diagram。正文讲结论与原因，组件负责读者需要看、比或试的部分。',
+  '只要回答里有能用 iui 表达得更直观的关系——对象间的流向或角色关系、两个以上方案的权衡、条件分支、数值/时间范围/状态变化、需要读者亲手切换查看，或即兴讨论中能增强表达的点——无需用户点名 IUI，也无需等到话题成形或“明显更容易看懂”，就在相关段落主动给紧凑界面。只有一句话就能答完、没有任何可呈现关系，或用户明确只要文字时才保持文字。一个关键状态可直接写明，例如「新版：待确认」；进度未知就照实写；几项固定事实直接用小表；分类差异用柱图，趋势用折线，区间重叠用时间轴，空间结构用 drawing，流向用 diagram。正文只讲结论与原因，不复述组件里的内容。',
   '条件改变后值得对照结果时，以一个控件切换图、读数和解释。两个短 view 也能说明变化，例如改期前 2/2 已确认，改期后 0/2，旧确认留在历史。连续变量用滑块，离散情景用选项。先给看得懂的初值，把相关控件和读数放在主图旁，共用一份 state 和 derive；图中的位置、范围或显隐应随操作而变。',
   '先核对题设、数据来源、单位和等号归属，再核对默认值、一个对照值和边界值。正文、图、读数和文字回退用同一组结果。题目给了固定数字时，先用算好的值画图或填表；用假设说明原理时标明示意。',
   '用 Markdown 代码围栏包住 miopiik-ml 的 <ui density="auto" fallback="一句话保留核心解释">…</ui>：围栏单独一行以三个反引号加 iui 开头，再以单独一行的三个反引号收尾；不要用尖括号标签代替围栏。fallback 必填，和正文结论一致。drawing 用 width/height/label，图内可用 <view label="条件" caption="变化的解释">…</view> 切换图层；需要联动图外内容时给 drawing 写 bind="$state.mode"，各 view 写不同的 value。',
@@ -23,6 +23,24 @@ export const IUI_CHARTER = [
   '算式只用四则、乘方 ^、比较和 ?:，数值函数 round/min/max/clamp/abs/floor/ceil/exp/sqrt/hypot，角度用弧度并可用 sin/cos/tan/atan2，数组用 len/at/gather/join/zip/dot/matvec/scale/softmax/roundEach。',
   '每片最多 120 节点、6 层、60 图点、200 表格行，交互只在当前片段。禁止自定义脚本、样式、网络和工具调用。',
 ].join('\n')
+
+/** 鼓励程度：只调整模型使用 IUI 的主动程度，不改变语法与渲染能力。 */
+export const IUI_ENCOURAGEMENT_LEVELS = Object.freeze(['restrained', 'balanced', 'eager'])
+export const IUI_DEFAULT_ENCOURAGEMENT = 'balanced'
+const IUI_ENCOURAGEMENT_TEXT = Object.freeze({
+  restrained: '克制使用 IUI：能用一两句文字说清时就只用文字；只有用户明确要求，或关键关系确实难以用文字说清时，才给一块最小必要的界面。',
+  balanced: '',
+  eager: '积极使用 IUI：回答里只要出现可比较的数字、步骤、条件对照、时间范围或空间/流向关系，就主动配一块紧凑的界面，与正文一起呈现，不要等用户点名。',
+})
+
+/**
+ * 返回某一鼓励程度下的常驻章程。balanced 与原始章程完全一致。
+ * @param {string} level - restrained | balanced | eager
+ */
+export function iuiCharter(level = IUI_DEFAULT_ENCOURAGEMENT) {
+  const guidance = IUI_ENCOURAGEMENT_TEXT[level] ?? ''
+  return guidance === '' ? IUI_CHARTER : `${guidance}\n${IUI_CHARTER}`
+}
 
 /**
  * 按需指引：构图方法、完整属性细节和完整示例。
@@ -55,6 +73,12 @@ const visualField = Object.freeze({
   meta: { default: false, volatile: true },
   toJSON() { return { uid: this.uid, refs: { [this.uid]: { type: this.type, meta: { ...this.meta } } } } },
 })
+const encouragementField = Object.freeze({
+  uid: 3,
+  type: 'string',
+  meta: { default: IUI_DEFAULT_ENCOURAGEMENT, volatile: true },
+  toJSON() { return { uid: this.uid, refs: { [this.uid]: { type: this.type, meta: { ...this.meta } } } } },
+})
 
 function validateConfig(raw) {
   const config = raw ?? {}
@@ -62,12 +86,20 @@ function validateConfig(raw) {
   if (config.enhancedVisuals !== undefined && typeof config.enhancedVisuals !== 'boolean') {
     return { issues: [{ message: 'Expected a boolean', path: ['enhancedVisuals'] }] }
   }
+  if (config.encouragement !== undefined && !IUI_ENCOURAGEMENT_LEVELS.includes(config.encouragement)) {
+    return { issues: [{ message: 'Expected restrained, balanced, or eager', path: ['encouragement'] }] }
+  }
   let enabled = config.enhancedVisuals ?? false
   const enhancedVisuals = Object.freeze({
     get: () => enabled,
     [VOLATILE_WRITE](next) { enabled = next },
   })
-  return { value: { ...config, enhancedVisuals } }
+  let encouragement = config.encouragement ?? IUI_DEFAULT_ENCOURAGEMENT
+  const encouragementValue = Object.freeze({
+    get: () => encouragement,
+    [VOLATILE_WRITE](next) { encouragement = next },
+  })
+  return { value: { ...config, enhancedVisuals, encouragement: encouragementValue } }
 }
 
 export const Config = Object.assign((raw) => {
@@ -78,13 +110,15 @@ export const Config = Object.assign((raw) => {
   uid: 1,
   type: 'object',
   meta: { default: {} },
-  dict: { enhancedVisuals: visualField },
+  dict: { enhancedVisuals: visualField, encouragement: encouragementField },
   '~standard': { version: 1, vendor: 'schemastery', validate: validateConfig },
   toJSON() {
     const field = visualField.toJSON()
+    const level = encouragementField.toJSON()
     return { uid: this.uid, refs: {
       ...field.refs,
-      [this.uid]: { type: this.type, meta: structuredClone(this.meta), dict: { enhancedVisuals: field.uid } },
+      ...level.refs,
+      [this.uid]: { type: this.type, meta: structuredClone(this.meta), dict: { enhancedVisuals: field.uid, encouragement: level.uid } },
     } }
   },
 })
@@ -97,7 +131,11 @@ export function apply(ctx, config) {
       // The charter carries literal braces, fences and attribute quotes; it is
       // not a DSH prompt template, so interpolation stays off.
       interpolate: false,
-      text: IUI_CHARTER,
+      text: () => {
+        const setting = config?.encouragement
+        const level = typeof setting?.get === 'function' ? setting.get() : setting
+        return iuiCharter(level)
+      },
     })
     scope.systemPrompt.section({
       name: 'miopiik-iui:visual-guidance',

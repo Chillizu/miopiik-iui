@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Config, IUI_CHARTER, IUI_PROMPT_EXAMPLES, IUI_VISUAL_GUIDANCE, apply } from '../index.js'
+import { Config, IUI_CHARTER, IUI_PROMPT_EXAMPLES, IUI_VISUAL_GUIDANCE, apply, iuiCharter } from '../index.js'
 import { ML_TAGS } from '../shared/miopiik-ml.js'
 import { parseMiopiikMl } from '../shared/miopiik-ml.js'
 import { TONES, validateAst } from '../shared/iui-ast.js'
@@ -37,6 +37,10 @@ test('常驻章程写明 iui 围栏的真实写法，避免模型写成 <iui> �
 
 test('常驻提示鼓励主动呈现有用的关系，并要求核对事实和交互边界', () => {
   assert.match(IUI_CHARTER, /无需用户点名 IUI/u)
+  assert.match(IUI_CHARTER, /两个以上方案的权衡/u)
+  assert.match(IUI_CHARTER, /条件分支/u)
+  assert.match(IUI_CHARTER, /保持文字/u)
+  assert.match(IUI_CHARTER, /不复述组件里的内容/u)
   assert.doesNotMatch(IUI_CHARTER, /一句话能说清/u)
   assert.match(IUI_CHARTER, /默认值.*对照值.*边界值/u)
   assert.match(IUI_CHARTER, /正文、图、读数和文字回退用同一组结果/u)
@@ -90,7 +94,7 @@ test('增强视觉默认关闭；开启后才注入完整语法与示例，关�
   assert.equal(skills[0].name, 'miopiik-iui-syntax')
   assert.equal(skills[0].content, IUI_VISUAL_GUIDANCE)
   assert.equal(sections.length, 2)
-  assert.equal(sections[0].text, IUI_CHARTER)
+  assert.equal(sections[0].text(), IUI_CHARTER)
   assert.equal(sections[1].text(), '')
 
   const enabledSections = []
@@ -106,6 +110,32 @@ test('增强视觉默认关闭；开启后才注入完整语法与示例，关�
   for (const detail of ['repeat items=', 'kind="interval"', 'polar(', 'rotate(', 'accumulate(', 'marks', 'cursor', 'scrub']) {
     assert.ok(IUI_VISUAL_GUIDANCE.includes(detail), `按需层缺少完整语法细节 ${detail}`)
   }
+})
+
+test('鼓励程度默认平衡，可保存并即时改变常驻章程', () => {
+  const write = Symbol.for('cosmokit.volatile.write')
+  assert.equal(Config().encouragement.get(), 'balanced')
+  assert.throws(() => Config({ encouragement: 'always' }), /Expected restrained, balanced, or eager/u)
+  const schema = Config.toJSON()
+  const field = schema.refs[schema.refs[schema.uid].dict.encouragement]
+  assert.deepEqual(field, { type: 'string', meta: { default: 'balanced', volatile: true } })
+  assert.equal(iuiCharter('balanced'), IUI_CHARTER, '默认档不应改变现有常驻章程')
+  assert.match(iuiCharter('restrained'), /克制使用 IUI/u)
+  assert.doesNotMatch(iuiCharter('restrained'), /积极使用 IUI/u)
+  assert.match(iuiCharter('eager'), /积极使用 IUI/u)
+  assert.equal(iuiCharter('unknown'), IUI_CHARTER, '未知档位退回默认章程')
+
+  const sections = []
+  const config = Config({ encouragement: 'restrained' })
+  apply({ inject(names, callback) {
+    if (names.join(',') === 'systemPrompt') callback({ systemPrompt: { section(section) { sections.push(section) } } })
+    else if (names.join(',') === 'skills') callback({ skills: { register() { return () => {} } } })
+  } }, config)
+  assert.equal(sections[0].text(), iuiCharter('restrained'))
+  config.encouragement[write]('eager')
+  assert.match(sections[0].text(), /积极使用 IUI/u)
+  config.encouragement[write]('balanced')
+  assert.equal(sections[0].text(), IUI_CHARTER)
 })
 
 test('长示例独立成模块，全部可解析、零降级，且不回流到常驻章程', () => {

@@ -2114,7 +2114,7 @@ test('插件页与设置页在真实 Chromium DOM 中各自完整呈现，并使
   assert.match(html,/data-iui-settings-preview="live"/u,'预览必须连接真实 IUI 注册表')
   assert.match(html,/data-iui-output="ok"/u,'预览应通过真正的 AST 渲染器')
   assert.match(html,/data-iui-fence-state="native"/u)
-  assert.match(html,/data-iui-preview-source="1"/u,'插件页应给出可复制示例')
+  assert.doesNotMatch(html,/data-iui-preview-source="1"/u,'插件页不应再展示示例源码')
   assert.doesNotMatch(html,/data-iui-chart-empty="1"/u,'预览图表不应为空')
   assert.doesNotMatch(html,/linear-gradient/u,'插件页不使用品牌渐变')
   // rc.7 交互面：新控件在真实 Chromium DOM 中全部渲染

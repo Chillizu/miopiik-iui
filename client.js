@@ -5859,13 +5859,24 @@ window.__ModuleLoader__.load({
  * MiOpIIk IUI — the plugin's own page: Plugins → Installed → MiOpIIk IUI.
  *
  * The render preference is browser-local. Prompt generation is a Host setting.
- * Both appear with the live preview and copyable sample on the same plugin page.
+ * Both appear with the live preview on the same plugin page.
  * Trusted plugin chrome only: theme tokens, no gradients, no fake switches.
  */
 const IUI_PREF_KEY = 'miopiik.markdownEmbeds'
 const IUI_RENDER_LABEL = '在聊天中显示 IUI'
 const IUI_ENHANCED_LABEL = '增强视觉构思'
+const IUI_ENCOURAGEMENT_LABEL = 'IUI 鼓励程度'
 const IUI_PLUGIN_ENTRY = 'miopiik-iui'
+const IUI_ENCOURAGEMENT_OPTIONS = [
+  { value: 'restrained', label: '克制' },
+  { value: 'balanced', label: '平衡' },
+  { value: 'eager', label: '积极' },
+]
+const IUI_ENCOURAGEMENT_HINTS = {
+  restrained: '克制 · 能用文字说清时不画界面',
+  balanced: '平衡 · 有能用界面更好表达的关系就主动用（默认）',
+  eager: '积极 · 更偏好视觉表达，有可比较的关系就主动配界面',
+}
 
 const IUI_PREVIEW_ML = `<ui title="活动概览" fallback="7 日活跃 1,248；30 日活跃 4,826">
   <state name="v" value='{"range":{"total":"1,248","change":"+12.6%","points":[["一",92],["二",118],["三",105],["四",148],["五",167],["六",191],["日",220]]},"detail":true,"q":""}'/>
@@ -5878,8 +5889,6 @@ const IUI_PREVIEW_ML = `<ui title="活动概览" fallback="7 日活跃 1,248；3
     <table columns='["渠道","活跃"]' rows='[["Web 客户端",742],["CLI",331],["API",175]]' caption="虚构演示数据" filter="$state.v.q" when="$state.v.detail"/>
   </column>
 </ui>`
-const IUI_SAMPLE_MARKDOWN = String.fromCharCode(96).repeat(3) + 'iui\n' + IUI_PREVIEW_ML + '\n' + String.fromCharCode(96).repeat(3)
-
 function iuiIsEnabled() {
   try { return localStorage.getItem(IUI_PREF_KEY) !== '0' } catch { return true }
 }
@@ -5888,7 +5897,7 @@ function iuiIsEnabled() {
 // elements otherwise so the page never breaks on a foreign shell.
 const IUI_PRIMITIVES = IUI_UI
 const IuiSwitch = IUI_PRIMITIVES?.Switch
-const IuiButton = IUI_PRIMITIVES?.Button
+const IuiSegmentedControl = IUI_PRIMITIVES?.SegmentedControl
 
 const IUI_PAGE = {
   root: {
@@ -5914,40 +5923,12 @@ const IUI_PAGE = {
     fontSize: 11.5, lineHeight: '16px',
     color: 'var(--dsw-alias-label-tertiary)',
   },
-  pre: {
-    margin: 0, padding: '10px 12px', maxWidth: '100%', overflowX: 'auto',
-    border: '.5px solid var(--dsw-alias-border-l1)',
-    borderRadius: 'var(--dsw-radius-md)',
-    background: 'var(--dsw-alias-bg-module-platform)',
-    fontFamily: 'var(--ds-font-family-code, var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace))',
-    fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-primary)',
-    whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
-  },
   preview: {
     border: '.5px solid var(--dsw-alias-border-l4)',
     borderRadius: 'var(--dsw-radius-lg)',
     background: 'var(--dsw-alias-bg-layer-1)',
     padding: '12px clamp(9px, 2vw, 17px)', minHeight: 142, minWidth: 0, overflow: 'hidden',
   },
-  actions: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
-}
-
-function IuiActionButton({ onClick, children }) {
-  if (IuiButton) return h(IuiButton, { variant: 'outline', size: 'sm', onClick }, children)
-  return h(
-    'button',
-    {
-      type: 'button',
-      onClick,
-      style: {
-        height: 28, padding: '0 10px',
-        border: '.5px solid var(--dsw-alias-border-l4)',
-        borderRadius: 'var(--dsw-radius-md)', background: 'transparent',
-        color: 'var(--dsw-alias-label-secondary)', font: 'inherit', fontSize: 12.5, cursor: 'pointer',
-      },
-    },
-    children,
-  )
 }
 
 function IuiToggle({ enabled, onToggle, label = IUI_RENDER_LABEL, disabled = false }) {
@@ -5995,7 +5976,7 @@ function IuiEnhancedPromptSetting({ formSource }) {
     setSaving(true)
     setError('')
     try {
-      if (!await formSource.set(!enabled)) setError('保存被拒绝，请查看当前设置后重试。')
+      if (!await formSource.set('enhancedVisuals', !enabled)) setError('保存被拒绝，请查看当前设置后重试。')
     } catch {
       setError('无法保存，请检查 DSH 连接后重试。')
     } finally {
@@ -6012,10 +5993,80 @@ function IuiEnhancedPromptSetting({ formSource }) {
   )
 }
 
+function IuiEncouragementControl({ value, onChange, disabled }) {
+  if (IuiSegmentedControl) {
+    return h(IuiSegmentedControl, {
+      id: 'iui-encouragement',
+      value,
+      options: IUI_ENCOURAGEMENT_OPTIONS,
+      onChange,
+      label: IUI_ENCOURAGEMENT_LABEL,
+      disabled,
+    })
+  }
+  return h(
+    'div',
+    { role: 'radiogroup', 'aria-label': IUI_ENCOURAGEMENT_LABEL, style: { display: 'flex', flexWrap: 'wrap', gap: 4 } },
+    ...IUI_ENCOURAGEMENT_OPTIONS.map((option) => h(
+      'button',
+      {
+        key: option.value,
+        type: 'button',
+        role: 'radio',
+        'aria-checked': value === option.value,
+        disabled,
+        onClick: () => { if (value !== option.value) onChange(option.value) },
+        style: {
+          minBlockSize: 28, padding: '4px 10px', borderRadius: 8,
+          border: value === option.value
+            ? '1px solid var(--dsw-alias-brand-primary)'
+            : '.5px solid var(--dsw-alias-border-l3)',
+          background: value === option.value ? 'var(--dsw-alias-bg-module-platform)' : 'transparent',
+          color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: 12,
+          cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.55 : 1,
+        },
+      },
+      option.label,
+    )),
+  )
+}
+
+function IuiEncouragementSetting({ formSource }) {
+  const snapshot = React.useSyncExternalStore(formSource.subscribe, formSource.getSnapshot)
+  const [saving, setSaving] = React.useState(false)
+  const [error, setError] = React.useState('')
+  if (snapshot?.status !== 'ready' || typeof snapshot.value?.encouragement !== 'string') return null
+  const level = snapshot.value.encouragement
+  const writable = snapshot.writable === true
+  const change = async (next) => {
+    if (!writable || saving || next === level) return
+    setSaving(true)
+    setError('')
+    try {
+      if (!await formSource.set('encouragement', next)) setError('保存被拒绝，请查看当前设置后重试。')
+    } catch {
+      setError('无法保存，请检查 DSH 连接后重试。')
+    } finally {
+      setSaving(false)
+    }
+  }
+  const status = saving
+    ? '正在保存…'
+    : !writable
+      ? '当前 profile 设置为只读'
+      : IUI_ENCOURAGEMENT_HINTS[level] ?? IUI_ENCOURAGEMENT_HINTS.balanced
+  return h(
+    'div',
+    { style: { ...IUI_PAGE.switchRow, flexWrap: 'wrap' }, 'data-iui-encouragement-setting': level },
+    h('span', { style: IUI_PAGE.switchLabel }, IUI_ENCOURAGEMENT_LABEL),
+    h('span', { role: error ? 'alert' : 'status', style: { ...IUI_PAGE.hint, flex: '1 1 170px' } }, error || status),
+    h(IuiEncouragementControl, { value: level, onChange: change, disabled: !writable || saving }),
+  )
+}
+
 function IuiPluginPage({ formSource }) {
   const [enabled, setEnabled] = React.useState(iuiIsEnabled)
   const [error, setError] = React.useState('')
-  const [copyMessage, setCopyMessage] = React.useState('')
 
   const toggle = () => {
     const next = !enabled
@@ -6029,20 +6080,10 @@ function IuiPluginPage({ formSource }) {
       setError('无法保存设置。请检查此网站的浏览器存储权限。')
     }
   }
-  const copySample = async () => {
-    try {
-      if (!globalThis.navigator?.clipboard?.writeText) throw new Error('clipboard unavailable')
-      await globalThis.navigator.clipboard.writeText(IUI_SAMPLE_MARKDOWN)
-      setCopyMessage('已复制可直接发送的 IUI 示例')
-    } catch {
-      setCopyMessage('复制不可用，请手动选择下方文本')
-    }
-  }
-
   return h(
     'div',
     { 'data-iui-plugin-settings': '1', style: IUI_PAGE.root },
-    h('p', { style: IUI_PAGE.hint }, '模型在回复里书写受控 iui 围栏，本插件把它渲染成界面组件；不注册工具、不产生消息。'),
+    h('p', { style: IUI_PAGE.hint }, '把模型回复里的 iui 围栏渲染成可交互的图表、表格和图形；不注册工具、不产生消息。'),
     h(
       'div',
       { style: IUI_PAGE.switchRow },
@@ -6052,10 +6093,11 @@ function IuiPluginPage({ formSource }) {
     ),
     error ? h('p', { role: 'alert', style: { margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' } }, error) : null,
     formSource === null ? null : h(IuiEnhancedPromptSetting, { formSource }),
+    formSource === null ? null : h(IuiEncouragementSetting, { formSource }),
     h(
       'section',
       { style: IUI_PAGE.section },
-      h('h3', { style: IUI_PAGE.title }, '实时预览'),
+      h('h3', { style: IUI_PAGE.title }, '效果预览'),
       h(
         'div',
         { 'data-iui-settings-preview': enabled ? 'live' : 'paused', style: IUI_PAGE.preview },
@@ -6074,19 +6116,6 @@ function IuiPluginPage({ formSource }) {
       { 'data-iui-plugin-status': '1', style: IUI_PAGE.status },
       h('span', { 'data-iui-plugin-version': '1' }, 'v' + IUI_PLUGIN_VERSION),
       h('span', { 'data-iui-fence-state': 'native' }, '原生 Markdown 围栏层已接入'),
-    ),
-    h(
-      'section',
-      { style: IUI_PAGE.section },
-      h('h3', { style: IUI_PAGE.title }, '示例与复制'),
-      h('p', { style: IUI_PAGE.hint }, '粘贴到任意 DSH 会话即可测试。'),
-      h('pre', { 'data-iui-preview-source': '1', style: IUI_PAGE.pre }, IUI_SAMPLE_MARKDOWN),
-      h(
-        'div',
-        { style: IUI_PAGE.actions },
-        h(IuiActionButton, { onClick: copySample }, '复制示例'),
-        h('span', { role: 'status', 'data-iui-copy-status': '1', style: IUI_PAGE.hint }, copyMessage),
-      ),
     ),
   )
 }
@@ -6115,7 +6144,7 @@ function iuiPromptFormSource(ctx) {
       return () => listeners.delete(listener)
     },
     getSnapshot: () => form?.getSnapshot() ?? null,
-    set: (value) => form?.set('enhancedVisuals', value) ?? false,
+    set: (field, value) => form?.set(field, value) ?? false,
   }
 }
 

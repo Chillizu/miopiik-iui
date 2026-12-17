@@ -151,7 +151,7 @@ test('Host 输出约定独立注入，不占用工具面', () => {
   })
   assert.equal(sections.length, 2)
   assert.equal(sections[0].name, 'miopiik-iui:render-contract')
-  assert.match(sections[0].text, /miopiik-ml/u)
+  assert.match(sections[0].text(), /miopiik-ml/u)
   assert.equal(sections[1].text(), '')
   assert.match(IUI_CHARTER, /由你按内容判断/u)
   assert.doesNotMatch(IUI_CHARTER, /优先普通 Markdown/u)
@@ -180,7 +180,7 @@ test('视觉构思默认关闭，profile 的 volatile 更新只改变额外提�
   assert.equal(sections[1].text(), '')
   config.enhancedVisuals[write](true)
   assert.equal(sections[1].text(), IUI_VISUAL_GUIDANCE)
-  assert.equal(sections[0].text, IUI_CHARTER)
+  assert.equal(sections[0].text(), IUI_CHARTER)
   assert.equal(other.enhancedVisuals.get(), false)
   config.enhancedVisuals[write](false)
   assert.equal(sections[1].text(), '')
@@ -341,8 +341,8 @@ test('局部、整块和流式兜底保留读者文本并分离诊断', () => {
   assert.equal(registry.renderBlockStreaming('<ui').props.hidden, true)
 })
 
-test('插件页承载全部设置：一个开关 + 实时预览 + 状态行 + 可复制示例，不再注册设置页页签', async () => {
-  const { slots, storage, getReloads, getCopied } = loadStandalonePlugin()
+test('插件页承载全部设置：一个开关 + 效果预览 + 状态行，不展示示例源码或注册设置页页签', async () => {
+  const { slots, storage, getReloads } = loadStandalonePlugin()
   assert.equal(slots.filter((slot) => slot.metadata.name === 'plugins.bundle.config').length, 1, '只应注册一个插件配置页')
   assert.equal(slots.find((slot) => slot.metadata.name === 'plugins.bundle.config').metadata.key, 'miopiik-iui')
   const nodes = renderPage(slots)
@@ -353,21 +353,17 @@ test('插件页承载全部设置：一个开关 + 实时预览 + 状态行 + �
   assert.equal(switches.length, 1, '真实开关应可按 aria-label 定位')
   assert.equal(switches[0].props['aria-checked'], true)
   assert.equal(nodes.find((node) => node.props?.['data-iui-settings-preview'])?.props['data-iui-settings-preview'], 'live')
-  assert.ok(nodes.some((node) => node.props?.['data-iui-preview-source'] === '1'))
+  assert.equal(nodes.some((node) => node.props?.['data-iui-preview-source'] === '1'), false, '不应展示示例源码')
+  assert.equal(nodes.some((node) => (node.children ?? []).flat(Infinity).includes('示例与复制')), false, '不应保留示例与复制分区')
+  assert.equal(nodes.some((node) => node.type === 'button' && (node.children ?? []).flat(Infinity).includes('复制示例')), false, '不应保留复制示例按钮')
   assert.ok(nodes.some((node) => node.props?.['data-iui-fence-state'] === 'native'), '应报告原生围栏层已接入')
   const text = nodes.flatMap((node) => node.children ?? []).flat(Infinity).filter((child) => typeof child === 'string').join(' ')
   assert.match(text, /仅作用于当前浏览器/u)
-  assert.match(text, /粘贴到任意 DSH 会话即可测试/u)
+  assert.match(text, /可交互的图表、表格和图形/u)
   // 开关真实生效：写偏好并请求刷新
   switches[0].props.onClick()
   assert.equal(storage.get('miopiik.markdownEmbeds'), '0')
   assert.equal(getReloads(), 1)
-
-  // 复制按钮真实生效
-  const copy = nodes.find((node) => node.type === 'button' && (node.children ?? []).flat(Infinity).includes('复制示例'))
-  assert.ok(copy)
-  await copy.props.onClick()
-  assert.match(getCopied(), /^```iui\n<ui /u)
 
   // 关闭偏好下的开关行为
   const disabled = loadStandalonePlugin({ preference: '0' })
@@ -419,4 +415,34 @@ test('增强生成读取 profile 的确认状态，并通过 Host 持久化，�
   assert.equal(page.getReloads(), 0)
   snapshot = { status: 'unavailable' }
   assert.equal(toggle(), undefined)
+})
+
+test('鼓励程度通过 Host 配置表单读取、持久化并显示在插件页', async () => {
+  let snapshot = { status: 'ready', value: { enhancedVisuals: false, encouragement: 'balanced' }, writable: true }
+  const writes = []
+  const page = loadStandalonePlugin({ configForm: {
+    subscribe() { return () => {} },
+    getSnapshot() { return snapshot },
+    async set(key, value) {
+      writes.push([key, value])
+      snapshot = { ...snapshot, value: { ...snapshot.value, [key]: value } }
+      return true
+    },
+  } })
+  const nodes = renderPage(page.slots)
+  assert.ok(
+    nodes.some((node) => node.props?.['aria-label'] === 'IUI 鼓励程度'),
+    '插件页应显示 IUI 鼓励程度设置',
+  )
+  const options = () => renderPage(page.slots)
+    .filter((node) => node.props?.role === 'tab')
+    .filter((node) => ['克制', '平衡', '积极'].includes(node.children?.[0]))
+  assert.deepEqual(options().map((node) => node.children[0]), ['克制', '平衡', '积极'])
+  assert.equal(options().find((node) => node.children[0] === '平衡').props['aria-selected'], true)
+  await options().find((node) => node.children[0] === '积极').props.onClick()
+  assert.deepEqual(writes, [['encouragement', 'eager']])
+  snapshot = { ...snapshot, writable: false }
+  assert.ok(options().every((node) => node.props.disabled === true), '只读 profile 应禁用鼓励程度选项')
+  snapshot = { status: 'unavailable' }
+  assert.equal(options().length, 0)
 })
