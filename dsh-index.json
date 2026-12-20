@@ -9,8 +9,8 @@
       "name": "miopiik-iui",
       "title": "MiOpIIk IUI",
       "description": {
-        "en": "Compare options in tables and explore interactive charts and diagrams inside DeepSeek Harness (DSH) Web chat. In-chat rendering requires a local host patch.",
-        "zh": "在 DeepSeek Harness（DSH）Web 聊天里用表格对照方案、切换条件和查看交互图表。聊天正文渲染需要本地宿主补丁。"
+        "en": "Compare options and explore interactive charts and diagrams in DSH Web chat using native Markdown fences.",
+        "zh": "在 DSH Web 原生 Markdown 消息中对比方案、拖动滑块和查看交互图表。"
       },
       "icon": "icon.svg",
       "author": "Chillizu",
@@ -19,6 +19,20 @@
         "url": "https://github.com/Chillizu/miopiik-iui"
       },
       "versions": [
+        {
+          "version": "0.4.0",
+          "publishTimestamp": 1797773770,
+          "source": {
+            "type": "npm"
+          }
+        },
+        {
+          "version": "0.3.5",
+          "publishTimestamp": 1797254802,
+          "source": {
+            "type": "npm"
+          }
+        },
         {
           "version": "0.3.4",
           "publishTimestamp": 1797137664,
@@ -70,6 +84,20 @@
         "url": "https://github.com/Chillizu/miopiik"
       },
       "versions": [
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1797773808,
+          "source": {
+            "type": "npm"
+          }
+        },
+        {
+          "version": "0.4.2",
+          "publishTimestamp": 1797254078,
+          "source": {
+            "type": "npm"
+          }
+        },
         {
           "version": "0.3.1",
           "publishTimestamp": 1796035219,
