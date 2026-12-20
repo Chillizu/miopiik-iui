@@ -2,24 +2,30 @@
 
 <img src="icon.svg" width="96" alt="MiOpIIk IUI 图标">
 
-**Version 0.3.5**（正式版） · 简体中文 · [English](README.md)
+**Version 0.4.0**（正式版） · 简体中文 · [English](README.md)
 
 MiOpIIk IUI（`miopiik-iui`）为 DeepSeek Harness（DSH）Web 聊天提供交互图表、表格、图解和状态徽章。你可以在同一条 Markdown 回复里并排核对几个方案，也可以切换条件，直接看到图表随之变化。
 
 如果需要后台任务和对话记忆，参阅 [MiOpIIk Agent](https://github.com/Chillizu/miopiik)。
 
+## 试一个滑块
+
+> 做一个能拖动的字幕偏移对比。A 容忍一帧，B 容忍三帧，含边界。滑动时显示两个方案是否通过。
+
+控件在回复里直接更新。新版根据内容结构选择布局密度，并在部分内容无法渲染时提供文字提示。滑块只影响当前示例，不会修改项目设置。
+
 ## 安装
 
 需要提供原生 Markdown 围栏层（`conversation.chat.markdown.fence`）的 DSH Web profile，面向 DSH `0.3.0-rc.2`（`engines.dsh` 要求 `^0.3.0-rc.2`）。
 
-1. 从 [GitHub 发布](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.5)下载 `miopiik-iui-0.3.5.tgz` 和 `SHA256SUMS.txt`，校验后安装。
+1. 从 [GitHub 发布](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.4.0)下载 `miopiik-iui-0.4.0.tgz` 和 `SHA256SUMS.txt`，校验后安装。
 
    ```sh
    sha256sum -c SHA256SUMS.txt
-   dsh plugin --profile <profile> add ./miopiik-iui-0.3.5.tgz
+   dsh plugin --profile <profile> add ./miopiik-iui-0.4.0.tgz
    ```
 
-   通过 npm 安装时运行 `dsh plugin --profile <profile> add miopiik-iui@0.3.5`，或启用自定义插件索引后，在 **插件 → Discover** 中添加 [MiOpIIk 索引](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json)。
+   通过 npm 安装时运行 `dsh plugin --profile <profile> add miopiik-iui@0.4.0`，或启用自定义插件索引后，在 **插件 → Discover** 中添加 [MiOpIIk 索引](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json)。
 2. 重启目标 DSH Web 进程并刷新浏览器。打开 **插件 → 已安装 → MiOpIIk IUI**，检查原生围栏层状态并调整插件设置。
 
 升级时把新版装进同一 profile 后重启。卸载时运行 `dsh plugin --profile <profile> remove miopiik-iui`，再重启 profile。

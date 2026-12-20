@@ -1331,22 +1331,6 @@
     }
 
     const DENSITY_CONTROLS = new Set(['segmented', 'toggle', 'slider', 'input'])
-    const DENSITY_STRUCTURES = new Set(['card', 'table', 'chart', 'steps', 'diagram', 'drawing', 'views'])
-
-    /** Use the declared structure and ignore collapsed details so layout stays stable during interaction. */
-    function inferDensity(root) {
-      let controls = 0
-      let structures = 0
-      const visit = (item) => {
-        if (item.type === 'details') return
-        if (DENSITY_CONTROLS.has(item.type)) controls += 1
-        if (DENSITY_STRUCTURES.has(item.type)) structures += 1
-        for (const child of item.children) visit(child)
-      }
-      visit(root)
-      if (controls >= 2 || structures >= 2) return 'panel'
-      return structures === 1 ? 'compact' : 'inline'
-    }
 
     const ROW_INTRINSIC = new Set(['badge', 'icon', 'button', 'toggle', 'segmented', 'details'])
     const ROW_MINIMUM = { drawing: 232, chart: 232, diagram: 232, views: 232, slider: 180, input: 180, card: 160 }
@@ -1611,9 +1595,10 @@
       return { state, errors }
     }
 
-    const IUI_FALLBACK_NOTICE = '这部分内容暂不可用。'
+    const IUI_FALLBACK_NOTICE = IUI_DOCUMENT.IUI_FALLBACK_NOTICE
     const IUI_RAW_SUMMARY = '查看原始内容'
     const IUI_RAW_COPY_LABEL = '复制原文'
+    const diagnosticText = IUI_DOCUMENT.diagnosticText
 
     function renderIuiNotice(text, props = {}) {
       const available = typeof text === 'string' && text.trim() !== ''
@@ -1622,10 +1607,6 @@
         style: { color: available ? C.text : C.muted, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
         ...props,
       }, available ? text.slice(0, IUI_AST.LIMITS.text) : IUI_FALLBACK_NOTICE)
-    }
-
-    function diagnosticText(messages) {
-      return JSON.stringify(messages.slice(0, 8).map((message) => String(message).slice(0, 180)))
     }
 
     /**
@@ -1734,16 +1715,15 @@
     }
 
     function renderIuiFallback({ fallback, format, errors, degraded, streaming, source }) {
-      const diagnostics = [...(errors ?? []), ...(degraded ?? [])]
-      const kind = format ?? 'ml'
-      const rawSummary = typeof fallback === 'string' && fallback.trim() !== '' ? fallback : ''
+      const info = IUI_DOCUMENT.describeIuiFallback({ fallback, format, errors, degraded })
+      const rawSummary = info.summary.trim() !== '' ? info.summary : ''
       // 摘要同样走浏览器边界净化：坏字符串不能把渲染进程带走。
       const summary = rawSummary === '' ? '' : sanitizeRawText(rawSummary)
       const props = {
         'data-iui-output': 'invalid',
-        'data-iui-format': kind,
-        'data-iui-degraded': String(diagnostics.length),
-        'data-iui-diagnostics': diagnosticText(diagnostics),
+        'data-iui-format': info.format,
+        'data-iui-degraded': String(info.degradedCount),
+        'data-iui-diagnostics': info.diagnosticsText,
         'data-iui-streaming': streaming ? '1' : undefined,
       }
       // 流式阶段保持原行为：没有可信兜底文本就不占版面，也不暴露未定型原文。
@@ -1763,28 +1743,7 @@
       ])
     }
 
-    function isComputationOnly(item) {
-      if (item.type === 'derive') return true
-      return (item.type === 'column' || item.type === 'row' || item.type === 'grid')
-        && item.children.length > 0 && item.children.every(isComputationOnly)
-    }
-
-    function prepareIuiDocument(sample, streaming = false) {
-      const checked = IUI_AST.validateAst(sample)
-      // 依赖必须是**内容**而不是对象引用：正文每次渲染都会产生新对象，用引用会导致状态被重置。
-      let sampleKey
-      if (!streaming) {
-        try {
-          sampleKey = JSON.stringify(checked.ok ? { state: checked.ast.state, root: checked.ast.root } : sample)
-        } catch {
-          sampleKey = String(sample)
-        }
-      }
-      const adaptive = checked.ok && checked.ast.density === 'auto'
-      const density = checked.ok ? (adaptive ? inferDensity(checked.ast.root) : checked.ast.density) : 'panel'
-      const computationOnly = checked.ok && isComputationOnly(checked.ast.root)
-      return { checked, sampleKey, density, adaptive, computationOnly }
-    }
+    const prepareIuiDocument = IUI_DOCUMENT.prepareIuiDocument
 
     /**
      * 数据表的横向滚动容器：真实测量 scrollWidth 后才显示提示与边缘阴影，
@@ -2747,62 +2706,14 @@
       })
     }
 
-    function readIuiFence(text, streaming) {
-      // source 始终随结果带回：整块降级时用它做只读原文披露。
-      if (text === '') return { ok: false, errors: ['空内容'], format: 'ml', source: text }
-      if (text.startsWith('{')) {
-        let parsed = null
-        try {
-          parsed = JSON.parse(text)
-        } catch {
-          return { ok: false, errors: ['不是合法 JSON'], format: 'json', source: text }
-        }
-        if (parsed === null || typeof parsed !== 'object') return { ok: false, errors: ['AST 必须是对象'], format: 'json', source: text }
-        return { ok: true, doc: parsed, format: 'json', degraded: [], source: text }
-      }
-      const parsed = MIOPIIK_ML.parseMiopiikMl(text, { streaming })
-      return parsed.ok
-        ? { ok: true, doc: parsed.doc, format: 'ml', degraded: parsed.degraded, source: text }
-        : { ...parsed, format: 'ml', source: text }
-    }
-
-    // Keep only recently replayed completed blocks. Open streams do not retain their prefixes.
-    const IUI_FENCE_CACHE_LIMIT = 24
-    const IUI_FENCE_CACHE_CHARS = 160_000
-    const IUI_FENCE_MAX_CACHEABLE = 24_000
-    const iuiFenceCache = new Map()
-    let iuiFenceCacheChars = 0
     const MemoIuiSheet = typeof React.memo === 'function' ? React.memo(IuiSheet) : IuiSheet
-
-    function readCompletedIuiFence(text) {
-      const cached = iuiFenceCache.get(text)
-      if (cached !== undefined) {
-        iuiFenceCache.delete(text)
-        iuiFenceCache.set(text, cached)
-        return cached
-      }
-      const parsed = readIuiFence(text, false)
-      if (!parsed.ok || text.length > IUI_FENCE_MAX_CACHEABLE) return parsed
-      const prepared = prepareIuiDocument(parsed.doc)
-      // source 与缓存键是同一个字符串引用，不额外复制、不撑大预算。
-      const document = { ok: true, format: parsed.format, degraded: parsed.degraded, prepared, source: parsed.source }
-      if (!prepared.checked.ok) return document
-      while (iuiFenceCache.size >= IUI_FENCE_CACHE_LIMIT || iuiFenceCacheChars + text.length > IUI_FENCE_CACHE_CHARS) {
-        const oldest = iuiFenceCache.keys().next().value
-        iuiFenceCache.delete(oldest)
-        iuiFenceCacheChars -= oldest.length
-      }
-      iuiFenceCache.set(text, document)
-      iuiFenceCacheChars += text.length
-      return document
-    }
 
     function renderIuiFence(raw, mode = 'complete') {
       const streaming = mode === 'live'
       let text = ''
       try {
         text = String(raw ?? '').trim()
-        const document = mode === 'complete' ? readCompletedIuiFence(text) : readIuiFence(text, true)
+        const document = IUI_DOCUMENT.readIuiDocument(text, mode)
         return document.ok
           ? h(MemoIuiSheet, { document, streaming })
           : renderIuiFallback({ ...document, streaming })

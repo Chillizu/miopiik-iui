@@ -2,24 +2,30 @@
 
 <img src="icon.svg" width="96" alt="MiOpIIk IUI icon">
 
-**Version 0.3.5** (stable) · English · [简体中文](README.zh-CN.md)
+**Version 0.4.0** (stable) · English · [简体中文](README.zh-CN.md)
 
 MiOpIIk IUI (`miopiik-iui`) adds interactive charts, tables, diagrams, and status badges to DeepSeek Harness (DSH) Web chat. For example, compare plans side by side in a table or change an assumption and see the chart update inside the same Markdown reply.
 
 For background tasks and conversation memory, see [MiOpIIk Agent](https://github.com/Chillizu/miopiik).
 
+## Try a slider
+
+> Show a slider for subtitle drift. A tolerates one frame and B tolerates three, both inclusive. Update both pass indicators as I drag.
+
+Controls update within the reply. IUI now chooses layout density from the document structure and provides a text notice when content cannot render. The slider only changes this example and leaves project settings alone.
+
 ## Install
 
 Use a DSH Web profile with the native Markdown fence layer (`conversation.chat.markdown.fence`), targeting DSH `0.3.0-rc.2` (`engines.dsh` requires `^0.3.0-rc.2`).
 
-1. Download `miopiik-iui-0.3.5.tgz` and `SHA256SUMS.txt` from the [GitHub release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.3.5). Verify the checksum before installing the tarball.
+1. Download `miopiik-iui-0.4.0.tgz` and `SHA256SUMS.txt` from the [GitHub release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.4.0). Verify the checksum before installing the tarball.
 
    ```sh
    sha256sum -c SHA256SUMS.txt
-   dsh plugin --profile <profile> add ./miopiik-iui-0.3.5.tgz
+   dsh plugin --profile <profile> add ./miopiik-iui-0.4.0.tgz
    ```
 
-   For npm, run `dsh plugin --profile <profile> add miopiik-iui@0.3.5`, or add the [MiOpIIk index](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json) under **Plugins → Discover** after enabling custom plugin indexes.
+   For npm, run `dsh plugin --profile <profile> add miopiik-iui@0.4.0`, or add the [MiOpIIk index](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json) under **Plugins → Discover** after enabling custom plugin indexes.
 2. Restart the target DSH Web process and reload the browser. Open **Plugins → Installed → MiOpIIk IUI** to check the native layer status and adjust the plugin settings.
 
 To upgrade, install the new package in the same profile and restart it. To uninstall, run `dsh plugin --profile <profile> remove miopiik-iui` and restart the profile.

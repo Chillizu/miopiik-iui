@@ -172,17 +172,17 @@ function parseDocument(source) {
   const text = String(source ?? '')
   const root = { name: '#root', attrs: {}, children: [], unclosed: false }
   const stack = [root]
-  const stepClose = /<\/step\s*>/uy
+  const bodyClose = { step: /<\/step\s*>/uy, label: /<\/label\s*>/uy }
   const commentEnd = (start) => text.indexOf('-->', start + 4)
-  const hasStepBody = (start) => {
+  const hasTextBody = (start, close) => {
     let next = text.indexOf('<', start)
     while (next !== -1 && text.startsWith('<!--', next)) {
       const end = commentEnd(next)
       if (end === -1) return false
       next = text.indexOf('<', end + 3)
     }
-    stepClose.lastIndex = next
-    return next !== -1 && stepClose.test(text)
+    close.lastIndex = next
+    return next !== -1 && close.test(text)
   }
   const pendingText = []
   let noFurtherCommentEnd = false
@@ -234,8 +234,8 @@ function parseDocument(source) {
     stack[stack.length - 1].children.push(element)
     if (tag.selfClosing) continue
     if (VOID_TAGS[tag.name] === true) {
-      // Only explicit text bodies opt a step out of legacy implicit closing.
-      if (tag.name !== 'step' || !hasStepBody(tag.end)) continue
+      // Accept a plain text body only when the very next tag closes this leaf.
+      if (!Object.hasOwn(bodyClose, tag.name) || !hasTextBody(tag.end, bodyClose[tag.name])) continue
     }
     stack.push(element)
   }
@@ -448,9 +448,26 @@ export function parseMiopiikMl(source, { streaming = false } = {}) {
     id, type: 'text', props: { text: item.text }, children: [],
     ...(item.kind === 'degraded' ? { degraded: true } : {}),
   })
+  const declared = new Set(children.filter((item) => item.name === 'derive').map((item) => item.attrs.name))
+  // Restrict aliases to simple declared read paths. Never evaluate template source.
+  function readPath(value) {
+    const name = /^\$derive\.([A-Za-z_][A-Za-z0-9_]{0,63})$/u.exec(value)?.[1]
+    return name && declared.has(name) ? '$state.' + name : value
+  }
   const compile = (element, parentType) => {
     if (element.name === '#text') return { kind: 'text', text: String(element.text ?? '') }
     const attrs = normalizeAttrs(element)
+    if (typeof attrs.when === 'string') attrs.when = readPath(attrs.when)
+    if (element.name === 'metric' && typeof attrs.value === 'string') {
+      const match = /^\{\{\s*(\$(?:state|derive)\.[a-zA-Z_][\w]{0,63})\s*\}\}\s*([\p{L}%]{0,12})$/u.exec(attrs.value)
+      if (match && (!match[2] || attrs.unit === undefined) && !['__proto__', 'prototype', 'constructor'].includes(match[1].split('.')[1])) {
+        const path = readPath(match[1])
+        if (path.startsWith('$state.')) {
+          attrs.value = path
+          if (match[2]) attrs.unit = match[2]
+        }
+      }
+    }
     const drawingLabel = element.name === 'text' && (parentType === 'drawing' || parentType === 'drawing-view' || parentType === 'repeat')
       && (attrs.at !== undefined || attrs.x !== undefined && attrs.y !== undefined)
     const tagName = drawingLabel ? 'label' : element.name
@@ -579,7 +596,12 @@ export function parseMiopiikMl(source, { streaming = false } = {}) {
       return compiled(props, VIEW_LAYOUTS.has(type) ? groupPeerViews(children) : children)
     }
     const props = { ...control, ...readProps(attrs, TEXT_PROPS[element.name] ?? [], RAW_PROPS[element.name] ?? null) }
-    if (type === 'step' && element.children.every((child) => child.name === '#text')) {
+    if (type === 'segmented' && Array.isArray(props.options) && props.options.every(Number.isFinite)) {
+      props.options = props.options.map(value => ({ label: String(value), value }))
+    }
+    if (type === 'label' && innerText && element.children.every((child) => child.name === '#text')) {
+      props.text ??= innerText
+    } else if (type === 'step' && element.children.every((child) => child.name === '#text')) {
       if (props.title === undefined && typeof attrs.label === 'string') props.title = attrs.label
       const note = attrs.desc ?? innerText
       if (props.note === undefined && typeof note === 'string' && note !== '') props.note = note

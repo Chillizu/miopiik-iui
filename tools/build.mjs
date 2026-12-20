@@ -45,6 +45,7 @@ export function build() {
     closure('iui-expr.js', 'IUI_EXPR', ['EXPR_LIMITS', 'compileExpr', 'evaluateExpr', 'exprRefs']),
     closure('iui-ast.js', 'IUI_AST', ['IUI_VERSION', 'REGISTRY', 'LIMITS', 'INLINE_TYPES', 'TONES', 'ICONS', 'readBinding', 'resolveValue', 'validateAst', 'selectDerivePlan', 'writeStatePath', 'localActionValue', 'drawingProps', 'positionalTableColumns', 'tableMatrix', 'chartMatrix', 'chartTraces', 'chartMarks', 'chartIntervals', 'degradeToText'], 'const { EXPR_LIMITS, compileExpr } = IUI_EXPR'),
     closure('miopiik-ml.js', 'MIOPIIK_ML', ['ML_VERSION', 'ML_TAGS', 'parseMiopiikMl']),
+    closure('iui-document.js', 'IUI_DOCUMENT', ['IUI_FALLBACK_NOTICE', 'IUI_DOCUMENT_LIMITS', 'inferDensity', 'isComputationOnly', 'diagnosticText', 'describeIuiFallback', 'parseIuiDocument', 'prepareIuiDocument', 'createIuiDocumentCache', 'readIuiDocument', 'clearIuiDocumentCache', 'iuiDocumentCacheStats']),
     closure('inline-tokens.js', 'INLINE_TOKENS', ['describeInlineNode', 'inlineBadgePaint'], 'const { ICONS } = IUI_AST'),
     closure('diagram-geometry.js', 'DIAGRAM_GEO', ['planDiagram', 'layoutDiagram']),
     closure('drawing-label-layout.js', 'DRAWING_LABEL_LAYOUT', ['placeDrawingLabels']),

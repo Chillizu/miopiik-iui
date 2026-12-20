@@ -1,6 +1,6 @@
 {
   "name": "miopiik-iui",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "type": "module",
   "description": "MiOpIIk IUI adds interactive charts, tables, diagrams, and status badges to DeepSeek Harness (DSH) Web chat.",
   "license": "MIT",
