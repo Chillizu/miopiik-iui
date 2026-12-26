@@ -9,8 +9,8 @@
       "name": "miopiik-iui",
       "title": "MiOpIIk IUI",
       "description": {
-        "en": "Compare options and explore interactive charts and diagrams in DSH Web chat using native Markdown fences.",
-        "zh": "在 DSH Web 原生 Markdown 消息中对比方案、拖动滑块和查看交互图表。"
+        "en": "Highlight key details and explore interactive HTML, SVG and charts inside DSH Web replies.",
+        "zh": "在 DSH Web 回复里标注重点、查看 HTML 和 SVG 图解，拖动控件探索图表。"
       },
       "icon": "icon.svg",
       "author": "Chillizu",
@@ -19,6 +19,13 @@
         "url": "https://github.com/Chillizu/miopiik-iui"
       },
       "versions": [
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1798285524,
+          "source": {
+            "type": "npm"
+          }
+        },
         {
           "version": "0.4.0",
           "publishTimestamp": 1797773770,
