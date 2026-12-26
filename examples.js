@@ -1,10 +1,4 @@
-/**
- * 按需注入的完整示例。
- *
- * 常驻章程（IUI_CHARTER）只保留可操作的表达规则与最低限度正确语法；
- * 模式示例放在这里，由「增强视觉构思」开启时随 IUI_VISUAL_GUIDANCE 一起注入，
- * 也作为 miopiik-iui-syntax skill 的参考内容。示例是模式参考，不是固定模板。
- */
+/** 供文档、离线回放与语法回归测试使用。模型提示与按需语法手册不加载这些样本。 */
 
 /** Three literal backticks, built at runtime so this file carries no bare code fence. */
 const FENCE = '\u0060\u0060\u0060'
@@ -145,23 +139,20 @@ ${FENCE}iui
   </steps>
 </ui>
 ${FENCE}`,
-  `模式：交互式原理示意；示范：drawing 的液位与读数同源更新；按内容重排，不照搬。
-例如在 10 升直壁容器里调节注水量，让图上的水位和占比从同一份计算更新：
+  `模式：直接移动物体，文字只在情景变化时出现。
+拖动光点试试它什么时候进入镜头。
 ${FENCE}iui
-<ui density="auto" fallback="直壁容器里，注入 4 升水占容器高度和容量的 40%">
-  <state name="liters" value="4"/>
-  <state name="showLimit" value="false"/>
-  <derive name="level" expr="10 * $state.liters"/>
-  <derive name="waterTop" expr="110 - $state.level"/>
-  <slider label="注入量" bind="$state.liters" min="1" max="10" step="1" unit="L"/>
-  <toggle label="显示满刻度" bind="$state.showLimit"/>
+<ui density="auto" fallback="光点从镜头外出发。移动到距中心不超过 40 的位置就会入镜。">
+  <state name="p" value="[48,80]"/>
+  <derive name="inside" expr="hypot(at($state.p,0)-160,at($state.p,1)-80) &lt;= 40"/>
+  <drawing width="320" height="160" label="拖动光点进入圆形镜头">
+    <circle at="[160,80]" r="40" stroke="muted"/>
+    <circle at="[160,80]" r="40" fill="success" opacity="0.2" when="$state.inside"/>
+    <circle at="$state.p" drag="光点" r="10" fill="accent"/>
+  </drawing>
   <row>
-    <drawing width="240" height="124" label="10 升直壁容器的液位示意">
-      <rect x="76" y="$state.waterTop" width="88" height="$state.level" fill="info" opacity="0.36"/>
-      <path d="M76 10 V110 H164 V10" fill="none" stroke="text" stroke-width="2"/>
-      <line x1="76" y1="10" x2="164" y2="10" stroke="accent" when="$state.showLimit"/>
-    </drawing>
-    <metric label="容量占比" value="$state.level" unit="%" weight="primary"/>
+    <text text="已入镜" when="$state.inside"/>
+    <button label="回到起点" action="reset" bind="$state.p"/>
   </row>
 </ui>
 ${FENCE}`,

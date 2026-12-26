@@ -3,16 +3,25 @@
   --iui-text: var(--dsw-alias-label-primary, light-dark(#182132, #e8ecf2));
   --iui-muted: var(--dsw-alias-label-secondary, light-dark(#536074, #a9b3c2));
   --iui-base: var(--dsw-alias-bg-layer-1, light-dark(#fff, #171c24));
-  --iui-accent: var(--dsw-static-deepseek-500, #4176e6);
-  --iui-line: color-mix(in srgb, var(--iui-text) 13%, transparent);
+  --iui-accent: var(--dsw-alias-brand-primary, var(--dsw-static-deepseek-500, #4176e6));
+  --iui-line: var(--dsw-alias-border-l2, color-mix(in srgb, var(--iui-text) 13%, transparent));
   --iui-quiet: color-mix(in srgb, var(--iui-text) 4%, transparent);
   --iui-selected: color-mix(in srgb, var(--iui-accent) 12%, var(--iui-base));
   --iui-chart-surface: color-mix(in srgb, var(--iui-text) 2.5%, var(--iui-base));
   --iui-control-surface: color-mix(in srgb, var(--iui-text) 4%, var(--iui-base));
-  --iui-control-hover: color-mix(in srgb, var(--iui-text) 8%, var(--iui-base));
-  --iui-control-edge: color-mix(in srgb, var(--iui-text) 18%, var(--iui-base));
+  --iui-control-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, var(--iui-text) 8%, var(--iui-base)));
+  --iui-control-edge: var(--dsw-alias-border-l3, color-mix(in srgb, var(--iui-text) 18%, var(--iui-base)));
   --iui-control-rail: color-mix(in srgb, var(--iui-text) 24%, var(--iui-base));
   --iui-control-focus: color-mix(in srgb, var(--iui-accent) 32%, transparent);
+  --iui-body-font: var(--dsw-font-markdown-base, 14px/24px var(--dsw-font-family, system-ui, sans-serif));
+  --iui-table-font: var(--dsw-font-markdown-table, 13px/22px var(--dsw-font-family, system-ui, sans-serif));
+  color: var(--iui-text);
+  font: var(--iui-body-font);
+}
+
+[data-iui-text], [data-iui-inline] {
+  font: var(--iui-body-font);
+  color: var(--iui-text);
 }
 
 @keyframes miopiik-enter {
@@ -114,16 +123,15 @@
 .miopiik-ctl {
   appearance: none;
   max-inline-size: 100%;
-  min-block-size: 30px;
-  padding: 4px 10px;
-  border: 1px solid var(--iui-control-edge);
-  border-radius: 8px;
-  background: var(--iui-control-surface);
+  min-block-size: 28px;
+  padding: 0 10px;
+  border: .5px solid var(--iui-control-edge);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
   color: var(--iui-text);
   font: inherit;
   font-size: 12px;
-  font-weight: 500;
-  line-height: 1.4;
+  line-height: 18px;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -371,16 +379,14 @@
   box-sizing: border-box;
   flex: 1 1 140px;
   min-inline-size: min(140px, 100%);
-  min-block-size: 34px;
-  padding: 6px 10px;
-  border: 1px solid var(--iui-control-edge);
-  border-radius: 8px;
-  background: var(--iui-control-surface);
+  min-block-size: 32px;
+  padding: 0 8px;
+  border: .5px solid var(--dsw-alias-border-l4, var(--iui-control-edge));
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--iui-base);
   color: var(--iui-text);
   caret-color: var(--iui-accent);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.4;
+  font: 14px/22px var(--dsw-font-family, system-ui, sans-serif);
 }
 
 [data-iui-input] > input::placeholder { color: var(--iui-muted); opacity: 1; }
@@ -425,7 +431,8 @@
   background: var(--iui-chart-surface);
 }
 
-:where([data-iui-container=card]) .miopiik-chart-frame {
+/* The author controls the surface of an embedded HTML chart. */
+:where([data-iui-container=card], [data-iui-output=html]) .miopiik-chart-frame {
   --iui-chart-surface: var(--iui-base);
   padding-inline: 0;
   border: 0;
@@ -941,10 +948,34 @@
 
 .miopiik-table-scroll th,
 .miopiik-table-scroll td {
-  min-inline-size: 3.25rem;
-  max-inline-size: 16rem;
+  padding: 10px 16px;
+  border-bottom: .5px solid var(--iui-line);
+  font: var(--iui-table-font);
+  text-align: start;
+  min-inline-size: min(100px, 30vw);
+  max-inline-size: min(320px, 30vw);
   overflow-wrap: anywhere;
 }
+
+.miopiik-table-scroll th {
+  font: var(--dsw-font-markdown-table-head, 500 var(--iui-table-font));
+  border-color: var(--iui-control-edge);
+}
+
+/* Let short values fit in the message. Longer columns keep their intrinsic
+   width and use the existing keyboard-scrollable viewport. */
+:where([data-iui-output=html]) .miopiik-table-scroll table { min-inline-size: 100%; }
+:where([data-iui-output=html]) .miopiik-table-scroll :is(th, td) {
+  box-sizing: border-box;
+  min-inline-size: 4em;
+  padding-inline: clamp(5px, 2vi, 16px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+
+.miopiik-table-scroll :is(th, td):first-child { padding-inline-start: 0; }
+.miopiik-table-scroll td:last-child,
+.miopiik-table-scroll table:has(tr > :nth-child(4)) th:last-child { padding-inline-end: 0; }
 
 /* 长标题 / 长指标 / 长单元格一律在容器内换行，不制造横向页面溢出。 */
 [data-iui-container=card] { overflow-wrap: anywhere; }
@@ -966,3 +997,16 @@
   .miopiik-table-scroll[data-iui-table-overflow="1"] { box-shadow: none; }
   .miopiik-table-scroll::-webkit-scrollbar-thumb { background: ButtonText; }
 }
+
+.miopiik-point,
+.miopiik-point > circle {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  color: var(--iui-accent, #4176e6);
+}
+.miopiik-point:active { cursor: grabbing; }
+.miopiik-point:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* 点名常画在圆点之后。命中交给下方的可移动点，静态图的文字仍可选。 */
+[data-iui-drawing] .miopiik-point ~ text { pointer-events: none; }

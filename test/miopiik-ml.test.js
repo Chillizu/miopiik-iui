@@ -365,3 +365,53 @@ test('miopiik-ml：lane 混入非 node 子节点整体降级，diagram 保留其
   const diagram = checked.ast.root
   assert.equal(diagram.children.filter((child) => child.type === 'lane').length, 1, '好列必须保留')
 })
+
+test('实测票价回复中只读 text 与 metric 的 bind 复用声明过的状态，原有值优先', () => {
+  const result = parseMiopiikMl(`<ui>
+    <state name="n" value="4"/>
+    <derive name="single" expr="$state.n * 7"/>
+    <derive name="verdict" expr="$state.n == 4 ? '打平' : '不同'"/>
+    <column>
+      <metric label="单次票" bind="$state.single" unit="枚"/>
+      <text bind="$state.verdict"/>
+      <metric label="次数" bind="$state.n" value="12"/>
+      <text bind="$state.n">说明</text>
+      <text bind="$state.n" text="原文"/>
+    </column>
+  </ui>`)
+  assert.deepEqual(result.degraded, [])
+  const [metric, text, fixed, body, literal] = result.doc.root.children.at(-1).children
+  assert.equal(metric.props.value, '$state.single')
+  assert.equal(text.props.text, '$state.verdict')
+  assert.equal(Object.hasOwn(metric.props, 'bind'), false)
+  assert.equal(fixed.props.value, 12)
+  assert.equal(body.props.text, '说明')
+  assert.equal(literal.props.text, '原文')
+  assert.equal(validateAst(result.doc).degraded, 0)
+})
+
+test('读数 bind 别名不接受未知名称、嵌套路径和表达式', () => {
+  for (const bind of ['$state.unknown', '$state.n.extra', '$state.n + 1', '$state.constructor', '$data.item']) {
+    const result = parseMiopiikMl(`<ui><state name="n" value="4"/><text bind="${bind}"/><text>保留</text></ui>`)
+    assert.ok(result.degraded.includes('<text> 没有内容'))
+  }
+})
+
+test('旧消息的裸控件名只恢复已声明的顶层输入，不猜测按钮、路径或派生状态', () => {
+  const parsed = parseMiopiikMl([
+    '<ui><state>{"power":1,"phase":1,"sub":{"power":0}}</state>',
+    '<derive name="total" expr="$state.power * 2"/>',
+    '<column><slider bind="power" min="0.4" max="1.8" step="0.1"/>',
+    '<segmented bind="phase" options=\'[{"label":"朔月","value":0.4},{"label":"满月","value":1}]\'/>',
+    '<slider bind="total"/><slider bind="unknown"/><slider bind="sub.power"/>',
+    '<slider bind="constructor"/><button label="复位" action="reset" bind="power"/>',
+    '</column></ui>',
+  ].join(''))
+  const checked = validateAst(parsed.doc)
+  assert.ok(checked.ok)
+  const controls = checked.ast.root.children.find(item => item.type === 'column') ?? checked.ast.root
+  assert.equal(controls.children[0].props.bind, '$state.power')
+  assert.equal(controls.children[1].props.bind, '$state.phase')
+  assert.equal(checked.degraded, 5)
+  assert.ok(controls.children.slice(2).every(item => item.degraded))
+})

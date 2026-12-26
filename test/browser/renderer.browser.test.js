@@ -738,6 +738,7 @@ const MAIN_RUN = `
     document.getElementById('root').appendChild(pageHost);
     mountElement(page.render({view:'page'}), pageHost);
     pageHost.setAttribute('data-plugin-settings-tabs', String(pageHost.querySelectorAll('[role=tablist]').length));
+    pageHost.setAttribute('data-settings-gradient', String([...pageHost.querySelectorAll('*')].some(el => getComputedStyle(el).backgroundImage.includes('linear-gradient'))));
     const embeds={renderBlock:module.renderBlock,renderBlockStreaming:module.renderBlockStreaming,renderHtmlBlock:module.renderHtmlBlock};
     const mountBlock=(raw, width)=>{const host=document.createElement('div');if(width!==undefined)host.style.width=width;document.getElementById('root').appendChild(host);mountElement(embeds.renderBlock(raw),host);return host};
     const demo=document.createElement('div');
@@ -2116,7 +2117,7 @@ test('插件页与设置页在真实 Chromium DOM 中各自完整呈现', (t) =>
   assert.match(html,/data-iui-fence-state="native"/u)
   assert.doesNotMatch(html,/data-iui-preview-source="1"/u,'插件页不应再展示示例源码')
   assert.doesNotMatch(html,/data-iui-chart-empty="1"/u,'预览图表不应为空')
-  assert.doesNotMatch(html,/linear-gradient/u,'插件页不使用品牌渐变')
+  assert.match(html,/data-settings-gradient="false"/u,'插件页自身不使用品牌渐变，忽略脚本和沙箱文档里的轨道样式')
   // rc.7 交互面：新控件在真实 Chromium DOM 中全部渲染
   assert.match(html,/data-iui-chart="donut"/u,'donut 应真实渲染（SVG + 图例）')
   assert.match(html,/data-iui-steps="2"/u,'steps 轨道应真实渲染')

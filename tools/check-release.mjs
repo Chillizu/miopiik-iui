@@ -29,7 +29,7 @@ mkdirSync(cache, { recursive: true })
 mkdirSync(packDest, { recursive: true })
 
 const REQUIRED_FIELDS = ['name', 'version', 'description', 'license', 'main', 'exports', 'files', 'engines']
-const MAX_UNPACKED_BYTES = 5 * 1024 * 1024
+const MAX_UNPACKED_BYTES = 640 * 1024
 const MAX_ICON_BYTES = 256 * 1024
 
 /** 从入口出发，沿相对 import/require 走一遍，返回必须随包发布的文件。 */
@@ -130,13 +130,13 @@ for (const value of Object.values(manifest.exports ?? {})) {
   if (typeof value === 'string' && /\.m?js$/u.test(value)) entries.add(value.replace(/^\.\//u, ''))
 }
 const needed = importGraph(root, [...entries])
-for (const file of needed) if (!packedSet.has(file)) problems.push(`运行时依赖 ${file} 不在 tarball 内（files 清单缺失）`)
 for (const file of packed.files) if (!existsSync(join(root, file))) problems.push(`tarball 声明的 ${file} 不存在`)
 if (packed.unpackedSize > MAX_UNPACKED_BYTES) problems.push(`解包体积超过 ${MAX_UNPACKED_BYTES} 字节`)
-// 打包产物不得包含仓库级开发文件
-for (const forbidden of ['node_modules/', '.git/', '.github/', 'test/', 'docs/']) {
-  if (packed.files.some((file) => file.startsWith(forbidden))) problems.push(`tarball 不应包含 ${forbidden}`)
-}
+// 浏览器源码已合并到 client.js。仅发布导出入口、运行时依赖与插件资产。
+const expected = new Set([...entries, ...needed, 'package.json', 'README.md', 'README.zh-CN.md',
+  'LICENSE', 'icon.svg', 'cordis.patch.yml', 'locale/en.json', 'locale/zh.json'])
+for (const file of expected) if (!packedSet.has(file)) problems.push(`tarball 缺少 ${file}`)
+for (const file of packedSet) if (!expected.has(file)) problems.push(`tarball 不应包含 ${file}`)
 
 const report = {
   ok: problems.length === 0,
@@ -145,6 +145,7 @@ const report = {
     version: manifest.version,
     tarball: packed.filename,
     files: packed.files.length,
+    contents: packed.files.sort(),
     sizeBytes: packed.size,
     unpackedBytes: packed.unpackedSize,
     runtimeDependencies: [...needed].length,

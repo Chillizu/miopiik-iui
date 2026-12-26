@@ -88,32 +88,32 @@ function IuiToggle({ enabled, onToggle, label = IUI_RENDER_LABEL, disabled = fal
   )
 }
 
-function IuiEnhancedPromptSetting({ formSource }) {
+function IuiPromptToggle({ formSource, field, label, attribute, hint }) {
   const snapshot = React.useSyncExternalStore(formSource.subscribe, formSource.getSnapshot)
   const [saving, setSaving] = React.useState(false)
   const [error, setError] = React.useState('')
-  if (snapshot?.status !== 'ready' || typeof snapshot.value?.enhancedVisuals !== 'boolean') return null
-  const enabled = snapshot.value.enhancedVisuals
+  if (snapshot?.status !== 'ready' || typeof snapshot.value?.[field] !== 'boolean') return null
+  const enabled = snapshot.value[field]
   const writable = snapshot.writable === true
   const toggle = async () => {
     if (!writable || saving) return
     setSaving(true)
     setError('')
     try {
-      if (!await formSource.set('enhancedVisuals', !enabled)) setError('保存被拒绝，请查看当前设置后重试。')
+      if (!await formSource.set(field, !enabled)) setError('保存被拒绝，请查看当前设置后重试。')
     } catch {
       setError('无法保存，请检查 DSH 连接后重试。')
     } finally {
       setSaving(false)
     }
   }
-  const status = saving ? '正在保存…' : !writable ? '当前 profile 设置为只读' : enabled ? '已开启 · 作用于此 profile 的后续回复' : '默认关闭 · 开启后模型会更主动地组织图形和交互'
+  const status = saving ? '正在保存…' : !writable ? '当前 profile 设置为只读' : enabled ? hint.on : hint.off
   return h(
     'div',
-    { style: { ...IUI_PAGE.switchRow, flexWrap: 'wrap' }, 'data-iui-enhanced-prompt': enabled ? 'enabled' : 'disabled' },
-    h('span', { style: IUI_PAGE.switchLabel }, IUI_ENHANCED_LABEL),
+    { style: { ...IUI_PAGE.switchRow, flexWrap: 'wrap' }, [attribute]: enabled ? 'enabled' : 'disabled' },
+    h('span', { style: IUI_PAGE.switchLabel }, label),
     h('span', { role: error ? 'alert' : 'status', style: { ...IUI_PAGE.hint, flex: '1 1 150px' } }, error || status),
-    h(IuiToggle, { label: IUI_ENHANCED_LABEL, enabled, onToggle: toggle, disabled: !writable || saving }),
+    h(IuiToggle, { label, enabled, onToggle: toggle, disabled: !writable || saving }),
   )
 }
 
@@ -207,16 +207,22 @@ function IuiPluginPage({ formSource }) {
   return h(
     'div',
     { 'data-iui-plugin-settings': '1', style: IUI_PAGE.root },
-    h('p', { style: IUI_PAGE.hint }, '把模型回复里的 iui 围栏渲染成可交互的图表、表格和图形；不注册工具、不产生消息。'),
+    h('p', { style: IUI_PAGE.hint }, '在聊天中显示行内标签、高亮、图标、HTML 和可交互的图表、表格和图形。计算和拖动只改变当前片段。旧版 IUI 仍可查看，脚本始终禁用。'),
     h(
       'div',
       { style: IUI_PAGE.switchRow },
       h('span', { style: IUI_PAGE.switchLabel }, IUI_RENDER_LABEL),
-      h('span', { 'data-iui-settings-status': enabled ? 'enabled' : 'disabled', style: IUI_PAGE.hint }, enabled ? '已开启 · 仅作用于当前浏览器' : '已关闭 · iui 围栏按代码块显示'),
+      h('span', { 'data-iui-settings-status': enabled ? 'enabled' : 'disabled', style: IUI_PAGE.hint }, enabled ? '已开启 · 仅作用于当前浏览器' : '已关闭 · iui 和 html 围栏按代码块显示'),
       h(IuiToggle, { enabled, onToggle: toggle }),
     ),
     error ? h('p', { role: 'alert', style: { margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' } }, error) : null,
-    formSource === null ? null : h(IuiEnhancedPromptSetting, { formSource }),
+    formSource === null ? null : h(IuiPromptToggle, {
+      formSource, field: 'enhancedVisuals', label: IUI_ENHANCED_LABEL, attribute: 'data-iui-enhanced-prompt',
+      hint: {
+        off: '默认关闭 · 已有简短的视觉引导，开启后会补充阅读顺序和交互反馈方面的提示。',
+        on: '已开启 · 后续回复会多考虑阅读顺序和交互反馈，构图由模型按内容决定。',
+      },
+    }),
     formSource === null ? null : h(IuiEncouragementSetting, { formSource }),
     h(
       'div',

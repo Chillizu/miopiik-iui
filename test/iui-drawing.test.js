@@ -326,3 +326,23 @@ test('line dash syntax is bounded and maps the declared widths onto the safe SVG
     assert.equal(drawingProps('line', { ...props, strokeDasharray }), null)
   }
 })
+
+test('可拖动点只能改写显式声明的画布内坐标，动作属性不进入 SVG', () => {
+  const check = (node, initial = '[35,20]') => {
+    const ml = '<ui fallback="光点"><state name="pt" value=\'' + initial + '\'/><drawing label="光点" width="100" height="80"><rect at="[0,0]" width="50" height="30"/>' + node + '</drawing></ui>'
+    const parsed = parseMiopiikMl(ml)
+    assert.equal(parsed.ok, true)
+    return validateAst(parsed.doc)
+  }
+  const circle = '<circle at="$state.pt" r="8" drag="光源"/>'
+  const valid = check(circle)
+  assert.equal(valid.degraded, 0)
+  const { props } = valid.ast.root.children[1]
+  assert.equal(props.drag, '光源')
+  assert.deepEqual(drawingProps('circle', props, () => [35, 20]), { cx: 35, cy: 20, r: 8 })
+  for (const bad of ['[3]', '[2,81]', '[-1,0]', '["2",0]', 'true']) assert.ok(check(circle, bad).degraded)
+  for (const bad of ['[0,0]', '$state.noSuch', '$data.pt', '$state.__proto__', '$state.pt.1']) {
+    assert.ok(check(circle.replace('$state.pt', bad)).degraded, bad)
+  }
+  assert.ok(check('<repeat items="[1,2]">' + circle + '</repeat>').degraded)
+})

@@ -29,10 +29,12 @@ test('发布检查：单包可独立打包，tarball 覆盖全部运行时依赖
   assert.equal(report.ok, true, JSON.stringify(report.package.problems))
   assert.equal(report.package.name, 'miopiik-iui')
   assert.equal(report.package.version, manifest.version)
-  assert.ok(report.package.files >= 15, `tarball 文件数异常（${report.package.files}）`)
-  assert.ok(report.package.runtimeDependencies >= 2, '运行时依赖未全部进入 tarball')
-  // 体积约束（防止把 upstream fork 或 node_modules 打进包）
-  assert.ok(report.package.unpackedBytes < 5 * 1024 * 1024, '解包体积异常')
+  assert.deepEqual(report.package.contents, [
+    'LICENSE', 'README.md', 'README.zh-CN.md', 'client.js', 'cordis.patch.yml',
+    'examples.js', 'icon.svg', 'index.js', 'locale/en.json', 'locale/zh.json', 'package.json',
+  ])
+  assert.equal(report.package.runtimeDependencies, 3)
+  assert.ok(report.package.unpackedBytes < 640 * 1024, '解包体积异常')
   assert.equal(report.package.problems.length, 0)
 })
 

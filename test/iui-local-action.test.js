@@ -52,3 +52,17 @@ test('invalid or program-external button actions degrade locally and cannot coll
   assert.equal(checked.derivePlan.length, 0)
   assert.equal(checked.ast.root.children.filter(node => node.type === 'button').length, 1)
 })
+
+test('set 和 append 按 JSON 字符串取值，普通文本、绑定和复制内容保持原义', () => {
+  const parsed = parseMiopiikMl(`<ui fallback="翻面">
+    <state name="face" value='"front"'/><state name="history" value="[]"/>
+    <button label="翻开" action="set" bind="$state.face" value='"back"'/>
+    <button label="恢复" action="set" bind="$state.face" value="front"/>
+    <button label="记下" action="append" bind="$state.history" value='"012"'/>
+    <button label="追加" action="append" bind="$state.history" value="$state.face"/>
+    <button label="复制" action="copy" value='"front"'/>
+  </ui>`)
+  const checked = validateAst(parsed.doc)
+  assert.equal(checked.degraded, 0)
+  assert.deepEqual(checked.ast.root.children.map(n => n.props.value), ['back', 'front', '012', '$state.face', '"front"'])
+})

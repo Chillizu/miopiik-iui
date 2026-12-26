@@ -1,54 +1,112 @@
 # IUI 标记与示例
 
-`iui` 围栏接受一个 `<ui fallback="文字摘要">…</ui>` 根节点，或一个 `iui/1` JSON AST。基础示例见 [README](../README.zh-CN.md#使用)。围栏内的段落可使用 `<badge>`、`<icon>`、`<code>`、`<a>` 等行内组件；围栏之外只按原生 Markdown 渲染。
+## 句子里的标记
 
-## 组件
-
-| 目标 | 标记 |
-|---|---|
-| 排版和文字 | `row`、`column`、`grid`、`card`、`details`、`text`、`p` |
-| 状态、读数和步骤 | `badge`、`metric`、`progress`、`steps` / `step`、`callout` |
-| 固定选项和趋势 | `table columns rows`，`chart kind series`（`bar`、`line`、`donut`、`interval`） |
-| 局部交互 | `views` / `view`、`segmented`、`toggle`、`slider`、`input`、`button` |
-| 关系和几何 | `diagram` / `lane` / `node` / `edge`，或 `drawing` 与几何图元 |
-
-普通正文适合解释原因和结论。少量方案可用 `views` 或 `card` 对照，线性步骤用 `steps`，逐格核对多字段才优先 `table`；读者需要试条件时用切换。核心内容应能通过 `fallback` 读到。`enhancedVisuals` 注入的示例是模式参考，请按当下内容重排，不要照搬。
-
-## 局部状态
-
-`state` 的 `value` 使用 JSON。`bind="$state.name"` 把控件连到可写输入。`derive` 产生只读值，读数、坐标、表格行和图表数据可复用结果。`when="$state.name"` 和可选的 `is="value"` 控制显隐。
+在助手的普通 Markdown 里直接写，或放入同一个 `html` 片段。没有额外的卡片、脚本或工具调用。只需要强调短词时，让其余文字按原来的段落、列表或表格排版。
 
 ~~~markdown
-```iui
-<ui fallback="通过率等于通过人数除以总人数。">
-  <state name="passed" value="18"/>
-  <slider label="通过人数" bind="$state.passed" min="0" max="30" step="1"/>
-  <metric label="通过率" value="round($state.passed / 30 * 100, 1)" unit="%"/>
-</ui>
-```
+登录<mi-tag tone="success" shape="pill">已上线</mi-tag>，支付还在<mi-tag tone="warn" shape="box">联调</mi-tag>，<mi-icon name="clock"></mi-icon>下午三点再看。
+
+本周验收 <mi-number>13</mi-number> / 20 项 <mi-meter value="65"></mi-meter>。接下来<mark>先看登录</mark>。
 ~~~
 
-`views` 的每个 `view` 提供 `label`，可加 `caption`。绑定状态时，声明 2–6 个视图，每个 `value` 是互不相同的 JSON 标量，初始状态为其中一项。按钮提供 `set`、`append`、`pop`、`reset` 和点击触发的 `copy`。
+| 标记 | 可选项与行为 |
+|---|---|
+| `mi-tag` | 默认是小圆角浅底标签。用 `shape="pill"` 显示胶囊，`shape="box"` 增加细描边。 |
+| `mark` | 默认浅黄底。文字可以换行。 |
+| `mi-number` | 保持原数值和单位，使用等宽数字与稍重字重。 |
+| `mi-icon` | `name` 选择 clock、check、alert、info、calendar、star、flag、pin、x、dot、arrow-right、spark、chart、layers、shield 或 inbox。装饰图标默认对辅助技术隐藏，图标独立传意时用 `label` 提供短说明。 |
+| `mi-meter` | `value` 为 0 到 100 的百分数，最多两位小数。自带文字读数，相邻纯文本已写出同一百分比时仅显示进度条。 |
 
-求值语法、函数与预算见 [表达式实现](../shared/iui-expr.js)和[组件校验](../shared/iui-ast.js)。[可运行样例](../test/fixtures/natural/toy-decoder.md)演示追加、撤销和派生计算。
+都可用 `tone` 选 neutral、success、warn、danger、brand、blue、purple、pink、teal。标签、数字与高亮只包短纯文本。图标和进度条留空，写完整结束标签。正文中每个相邻文本段最多解析 80 个标记，单个标记限 160 个字符。跨行、跨 Markdown 元素、未知属性和未闭合的标记在回复完成后保留原文。讲解语法时用反引号包住源码。
 
-## 时间轴与绘图
+目前 DSH 的围栏插槽仅处理块。浏览器插件依据助手行和 Markdown 正文标识识别相邻文本节点，只构造受支持的文字与内置 SVG。链接、代码、思考区和用户消息不参与。选中正文复制可以取得可见文字，原始会话仍保留模型写出的标记。浏览器的「在聊天中显示 IUI」开关同时控制行内显示与围栏。HTML 片段中的样式可用局部 CSS 覆盖。
 
-区间行格式为 `[轨道名, 起点, 终点, 标签, 可选色调]`。数值折线使用按横坐标排序的 `[x,y]` 点。两类图都可用 `scrub` 创建时间滑轨，`bind` 共享时刻，`cursor` 跟随时刻，`marks` 标记阶段。滑轨或滑块可用 `play="6"` 让读者启动 6 秒播放。
+## 一条回复里的 HTML
 
-```xml
-<chart kind="interval" label="共享时间轴" x-unit="分"
-  domain='[0,4]' series='[["甲",0,2,"准备"],["乙",1,3,"执行","success"]]'/>
+从 0.5.0 起，助手用 Markdown 的 `html` 围栏生成整块图文。普通正文、局部 CSS、原生 HTML 和内联 SVG 可直接组合。原生 `details`、`summary` 和单选控件常常就够用了。需要连续计算、拖动、联动或数据图表时，在同一份 HTML 里加入下列扩展。给用户看源码时使用 `text` 围栏。
+
+每个片段独立。输入的 `name`、拖动点和派生量共享名称空间，名称用英文字母开头，后续可含数字与下划线，最多 64 个字符。请给自定义元素写完整结束标签。浏览器按 HTML 规则处理它们，自闭合写法会吞掉后面的内容。
+
+```html
+<label>单价 <input name="price" type="range" min="1" max="20" value="8"></label>
+<mi-calc name="income" expr="$state.price * 15"></mi-calc>
+<p>卖出 15 杯，收入 <mi-value expr="$state.income">—</mi-value> 元。</p>
+<mi-chart kind="bar" series='[["目标",150],["实际",$state.income]]'></mi-chart>
+<p mi-if="$state.income >= 150">达到目标。</p>
+<button type="reset">恢复初值</button>
 ```
 
-`drawing` 用 `width`、`height`、`label` 声明画布。图元包括 `rect`、`circle`、`line`、`path`、`label`，可共享 `[x,y]` 位置、按条件显示、用 `repeat` 复用。直接子图元作为各视图共用的底图。标签对齐用 `start`、`middle`、`end`，字号为 8–64。填充和线条用主题色，例如 `accent`、`muted`、`border`、`warning`、`none`。
+### 状态与图形
 
-```xml
-<drawing width="210" height="100" label="路径与目的地">
-  <path points='[[40,80],[100,80],[160,40]]' stroke="accent"/>
-  <circle at="[160,40]" r="5" fill="accent"/>
-  <label at="[160,40]" dy="-12" align="middle" text="目的地"/>
-</drawing>
+- `range`、`number` 提供数值，`checkbox` 提供布尔值，`text`、`search` 提供文本。单选 `select` 或一组同名 `radio` 将数字选项转为数值，其他选项保留文本。`mi-slider` 可用 `name`、`label`、`min`、`max`、`step`、`value` 生成带标签的原生滑块。含扩展的片段中，`button type="reset"` 同时恢复局部初值。
+- `mi-calc` 和 `mi-value` 的 `expr` 复用[受限表达式引擎](../shared/iui-expr.js)。`$state.名称` 可读取控件与派生值。派生量按依赖排序，不能循环或覆盖输入。`mi-value` 输出纯文本，失效时使用作者给的文字或短横线。
+- 条件可以写在元素的 `mi-if` 属性上，也可以用 `<mi-if expr="…">…</mi-if>` 包住内容。两种写法都只在表达式结果为布尔真时显示，缺失或无效的表达式会留下诊断。
+- 给 SVG 写 `viewBox`，给 `circle` 写 `mi-drag` 和初始 `cx`、`cy`。支持鼠标、触摸指针和方向键。`at($state.point, 0)` 和 `at($state.point, 1)` 读取横纵坐标。动态属性给已有几何属性加 `mi-` 前缀，只接受有限数值。圆和椭圆支持中心和半径，直线支持两端坐标，矩形支持坐标、尺寸和圆角，`text` 与 `tspan` 支持坐标。SVG 内使用原生图元，读数标签放在 SVG 外。
+
+```html
+<svg viewBox="0 0 240 100" aria-label="移动圆点观察距离">
+  <line x1="20" y1="50" mi-x2="at($state.point, 0)" mi-y2="at($state.point, 1)" stroke="currentColor"/>
+  <circle mi-drag="point" cx="120" cy="50" r="10" fill="var(--mi-accent)"/>
+</svg>
+距离 <mi-value expr="round(hypot(at($state.point, 0) - 20, at($state.point, 1) - 50))"></mi-value>
 ```
 
-IUI 状态作用于当前片段。独立的 `html` 围栏用于静态文档，内容在禁脚本和网络资源的沙箱中显示。
+### 数据组件
+
+| 组件 | 写法 |
+| --- | --- |
+| `mi-chart` | `kind` 支持 bar、line、donut 和 interval。`series` 可用 JSON、状态引用或数组表达式。线性折线用 `x-scale="linear"` 和升序坐标对，单位用 `x-unit`、`y-unit`。区间的每项为泳道名、开始、结束、标签和可选色调。 |
+| `mi-table` | 用 `columns` 标题数组和 `rows` 二维数组。行可用表达式。`filter` 可引用命名搜索框的文本。静态数据也可直接用原生表格。 |
+| `mi-diagram` | 用 `mi-lane` 分列，列内用 `mi-node`，列间用 `mi-edge`。列写 `label`，节点写 `id`、`label` 和可选 `note`，连线用 `from`、`to` 引用节点。 |
+
+普通点列写成 `[40,37.5,30]` 或 `[["第一周",40],["第二周",37.5],["第三周",30]]`。没有指定数值横轴或时间标记的单条折线也接受 `[["留存率",40,37.5,30]]`，横轴从 1 开始按顺序编号。需要真实横坐标时，显式给出每个点的 `[x,y]`。多条线共用横轴时写成 `[["甲",[[1,40],[2,30]]],["乙",[[1,35],[2,32]]]]`。每个坐标对只接受两个值。
+
+线性折线和区间可用 `cursor` 标记游标，或用 `scrub` 为用户可拖动的时间轴提供标签，`name` 和 `value` 提供游标状态与初值。`marks` 接受时间与标签二元组列表，`play` 为 0.5 至 60 秒的播放时长。柱图以零为基线。环图遇到负值或非正合计时会提示并保留数值。
+
+### 生命周期与边界
+
+流式期间保留 HTML 预览。片段完成后，宿主[读取扩展](../shared/html-elements.js)，在片内绑定[原生控件和拖动点](../shared/html-controls.js)，并通过 React portal 将已校验的数据组件挂到对应位置。宿主需要提供 `react-dom` 的 `createPortal` 才能显示这些数据组件。主题变化不重置状态。跨消息、跨片段不共享状态。
+
+单片 HTML 源码最多 262,144 个字符，最多 120 个扩展和命名控件，共用 16 KB 状态预算，派生量最多 64 个。普通静态排版无需声明。单表最多 12 列、200 行，每张图最多 60 个数据点，关系图最多 6 列、24 个节点和 24 条连线。无效内容可在外层 iframe 的 `data-iui-degraded` 与 `data-iui-diagnostics` 检查，组件可提供 `fallback` 文本。HTML 沙箱不开放脚本，不依赖事件属性、网络、表单提交或跳转。高度按内容调整，最高 1600 像素。
+
+### 主题与操作
+
+正文、表格和控件跟随 DSH 字号及主题，局部 CSS 可以覆盖。主题变化保留选中状态。用 `.mi-primary` 标识主要按钮，文字和底色分别使用 `--mi-on-accent` 与 `--mi-accent`。
+
+- 原生水平滑杆和 `mi-slider` 默认提供触摸、焦点和键盘反馈。自绘、独立强调色、刻度或竖排滑杆保留自定义外观。
+- 拖动时数值和柱形跟随输入，离散切换有短过渡。减少动态效果的系统偏好会关闭预设过渡，作者的 CSS 动画需单独处理。
+- 嵌入图表沿用所在区域的背景。宽表在表内滚动，`mi-table` 也支持键盘滚动。
+- 同一 SVG 只有一个有效拖动点时，几何属性中单独出现的 `at(0)` 或 `at(1)` 可定位到它。多点或跨图时请写完整引用。
+
+## 历史消息兼容
+
+`htmlFirst` 已停用，旧 profile 中的值会被忽略。模型只收到 HTML 的写法。旧消息仍可使用独立的 `iui` 围栏，内容是一个 `<ui fallback="文字摘要">…</ui>` 根节点或 `iui/1` JSON AST。下文仅记录历史格式。两类片段不互相嵌套。客户端继续注册 `html`、`iui` 两个读取入口。[JavaScript 离线实验](../tools/script-lab/README.md)使用独立环境，未随包分发。
+
+历史消息中，若滑块、分段选择、开关或输入框的裸绑定名与已声明的顶层初值完全一致，读取时会补全 `$state.` 前缀。派生量、嵌套路径和按钮动作沿用原校验规则。
+
+声明式读数支持 `text` 的 `text` 属性和 `metric` 的 `value` 属性。为兼容历史输出，也接受这两种元素的只读 `bind`，仅用于已声明的顶层状态或派生值，显式值和正文优先。
+
+### 旧格式速查
+
+| 用途 | 标记与示例 |
+| --- | --- |
+| 文字与布局 | `row`、`column`、`grid`、`card`、`details`、`text`、`badge`、`metric`、`progress`、`steps`、`callout` |
+| 局部状态 | 用 `state` 声明初值，`bind` 连接控件，`derive` 计算只读值，`when` 与 `is` 控制显隐。见[交互样例](../test/fixtures/natural/toy-decoder.md)。 |
+| 数据 | `chart` 和 `table` 使用前述点列、区间和行列格式。见[数据样例](../test/fixtures/gallery/zone6-chart-metric.iui)。 |
+| 图形 | `diagram` 使用 `lane`、`node`、`edge`。[关系图样例](../test/fixtures/gallery/zone5-diagram.iui)展示多列布局。`drawing` 在指定宽高的画布中放置图元。 |
+
+旧版 `drawing` 中，`circle` 用 `drag` 声明可访问名称，`at` 绑定可写坐标。鼠标、触摸和方向键可以移动点，按住 Shift 每次移动十格。流式输出、派生量和 `repeat` 模板中的点只读。
+
+```xml
+<ui fallback="移动端点，观察线段随之变化。">
+  <state name="p" value="[160,70]"/>
+  <drawing width="240" height="120" label="从固定点到可移动点">
+    <line from="[30,60]" to="$state.p" stroke="accent"/>
+    <circle at="$state.p" r="9" fill="accent" drag="端点"/>
+  </drawing>
+  <button label="复位" action="reset" bind="$state.p"/>
+</ui>
+```
+
+完整属性、类型及预算见[组件校验](../shared/iui-ast.js)与[表达式实现](../shared/iui-expr.js)。

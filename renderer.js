@@ -11,7 +11,7 @@
           width,
           height,
           preserveAspectRatio: 'xMidYMid meet',
-          role: 'img',
+          role: drawing && children.some(mark => mark.type === MovablePoint) ? 'group' : 'img',
           'aria-label': label === undefined || label === '' ? undefined : label,
           'aria-describedby': describedBy,
           'data-iui-drawing': drawing ? '1' : undefined,
@@ -21,7 +21,8 @@
       )
     }
 
-    const SANS = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
+    const SANS_FALLBACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
+    const SANS = `var(--dsw-font-family, ${SANS_FALLBACK})`
 
     function IuiNativeButton({ variant = 'outline', size = 'sm', className, ...props }) {
       const Comp = IUI_UI?.Button
@@ -217,7 +218,71 @@
       return frame
     }
 
-    function renderDrawingShape(child, key, { resolve, scope, visible, streaming, frame }) {
+    // A local coordinate edit, using SVG space even after responsive scaling or zoom.
+    function MovablePoint({ mark, name, path, width, height, updateState }) {
+      const drag = React.useRef(null)
+      const handle = React.useRef(null)
+      // Chromium can start a history swipe on SVG descendants despite touch-action.
+      // Cancel native panning only over this handle. The rest of the message still scrolls.
+      React.useLayoutEffect(() => {
+        const node = handle.current
+        if (!node) return
+        const start = event => { if (event.cancelable && event.touches.length === 1) event.preventDefault() }
+        node.addEventListener('touchstart', start, { passive: false })
+        return () => node.removeEventListener('touchstart', start)
+      }, [])
+      const { cx, cy, r } = mark.props
+      const write = (x, y) => {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return
+        const clamp = (n, max) => Math.min(max, Math.max(0, Math.round(n)))
+        updateState(path, [clamp(x, width), clamp(y, height)])
+      }
+      const locate = event => {
+        const svg = event.currentTarget.ownerSVGElement
+        const matrix = svg?.getScreenCTM()
+        if (!matrix) return null
+        const p = svg.createSVGPoint()
+        p.x = event.clientX
+        p.y = event.clientY
+        return p.matrixTransform(matrix.inverse())
+      }
+      const move = event => {
+        const start = drag.current
+        if (start?.id !== event.pointerId) return
+        const p = locate(event)
+        if (p) write(p.x + start.dx, p.y + start.dy)
+      }
+      const stop = event => {
+        if (drag.current?.id === event.pointerId) drag.current = null
+      }
+      return h('g', {
+        ref: handle, className: 'miopiik-point', tabIndex: 0, role: 'group',
+        'data-iui-point': path, 'aria-roledescription': '可移动点',
+        'aria-label': name + '，坐标 ' + cx + '，' + cy + '，方向键移动，Shift 加速',
+        onPointerDown(event) {
+          if (event.button !== 0 || event.isPrimary === false || drag.current) return
+          const p = locate(event)
+          if (!p) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { id: event.pointerId, dx: cx - p.x, dy: cy - p.y }
+          event.currentTarget.focus({ preventScroll: true })
+        },
+        onPointerMove: move,
+        onPointerUp(event) { move(event); stop(event) },
+        onLostPointerCapture: stop,
+        onPointerCancel: stop,
+        onKeyDown(event) {
+          if (event.altKey || event.ctrlKey || event.metaKey) return
+          const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
+          if (!Array.isArray(delta)) return
+          event.preventDefault()
+          const step = event.shiftKey ? 10 : 1
+          write(cx + delta[0] * step, cy + delta[1] * step)
+        },
+      }, mark, h('circle', { cx, cy, r: Math.max(12, r + 3), fill: 'transparent', stroke: 'currentColor', strokeDasharray: '3 3', strokeOpacity: 0.55 }))
+    }
+
+    function renderDrawingShape(child, key, { resolve, scope, visible, streaming, frame, viewport, updateState }) {
       if (!Object.hasOwn(DRAWING_TAGS, child.type) || !visible(child)) return null
       const plan = streaming === true ? null : getDrawingShapePlan(child)
       const props = plan?.props !== undefined ? plan.props : IUI_AST.drawingProps(child.type, child.props, resolve, (attribute) => {
@@ -247,7 +312,7 @@
       const strokeColor = stroke ?? (fill === undefined || fill === 'none' ? outline : 'none')
       // An anchored mark must stay attached to the line or path that shares its point.
       const animated = plan?.animated && child.props.at === undefined
-      return h(DRAWING_TAGS[child.type], {
+      const mark = h(DRAWING_TAGS[child.type], {
         key,
         ...geometry,
         className: animated ? 'miopiik-shape-motion' : undefined,
@@ -257,6 +322,9 @@
         strokeLinecap: 'round',
         strokeLinejoin: 'round',
       })
+      if (child.type !== 'circle' || !child.props.drag || streaming === true) return mark
+      return h(MovablePoint, { key, mark, name: child.props.drag, path: IUI_AST.readBinding(child.props.at).key,
+        width: viewport.width, height: viewport.height, updateState })
     }
 
     function renderDrawingElements(entries, context, resolveDataset) {
@@ -309,13 +377,13 @@
     const drawingFontMetrics = new Map()
     let drawingCanvas
 
-    function drawingLabelBounds({ x, y, children, fontSize, textAnchor }, weight) {
-      const key = JSON.stringify([children, fontSize, weight])
+    function drawingLabelBounds({ x, y, children, fontSize, textAnchor }, weight, family) {
+      const key = JSON.stringify([children, fontSize, weight, family])
       let metrics = drawingFontMetrics.get(key)
       if (metrics === undefined) {
         drawingCanvas ??= globalThis.document?.createElement('canvas').getContext('2d')
         if (drawingCanvas == null) return null
-        drawingCanvas.font = `${weight} ${fontSize}px ${SANS}`
+        drawingCanvas.font = `${weight} ${fontSize}px ${family}`
         drawingCanvas.textAlign = 'left'
         drawingCanvas.textBaseline = 'alphabetic'
         const { width, actualBoundingBoxLeft, actualBoundingBoxRight, actualBoundingBoxAscent, actualBoundingBoxDescent,
@@ -339,8 +407,11 @@
       if (indices.length < 2) return shapes
       const boxes = []
       const fitted = []
+      // Canvas 无法解析 var()。测量与 SVG 同用宿主字体，切换字体时不复用旧字宽。
+      const body = globalThis.document?.body
+      const family = (body && globalThis.getComputedStyle?.(body).getPropertyValue('--dsw-font-family').trim()) || SANS_FALLBACK
       for (const index of indices) {
-        const bounds = drawingLabelBounds(shapes[index].props, weight)
+        const bounds = drawingLabelBounds(shapes[index].props, weight, family)
         if (bounds === null) continue
         boxes.push(bounds)
         fitted.push(index)
@@ -484,7 +555,7 @@
       if (viewport === null) return h('div', { 'data-iui-drawing-invalid': '1', 'data-iui-weight': weight, style: { color: C.muted, ...weightStyle } }, '示意图暂不可用')
 
       const caption = selected?.caption
-      const shapeContext = { resolve, scope, visible, streaming, frame }
+      const shapeContext = { resolve, scope, visible, streaming, frame, viewport, updateState }
       const entries = item.children.flatMap((child, index) => {
         if (child.type !== 'view') return { child, key: String(index) }
         if (selected?.index !== index) return []
@@ -1581,20 +1652,6 @@
       return value !== null && typeof value === 'object' && !Array.isArray(value)
     }
 
-    /** Compile once, then reuse the order for the current selection. */
-    function deriveState(plan, baseState) {
-      const selected = IUI_AST.selectDerivePlan(plan, baseState)
-      let state = baseState
-      let errors = selected.errors
-      for (const { name, compiled } of selected.ordered) {
-        const result = IUI_EXPR.evaluateExpr(compiled, { state })
-        const next = result.ok ? writeStatePath(state, name, result.value) : state
-        if (next === state) errors += 1
-        state = next
-      }
-      return { state, errors }
-    }
-
     const IUI_FALLBACK_NOTICE = IUI_DOCUMENT.IUI_FALLBACK_NOTICE
     const IUI_RAW_SUMMARY = '查看原始内容'
     const IUI_RAW_COPY_LABEL = '复制原文'
@@ -1701,7 +1758,7 @@
                 margin: '6px 0 0', padding: 8, maxHeight: 240, overflow: 'auto',
                 whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word',
                 background: 'rgba(127,127,127,0.10)', border: `1px solid ${C.border}`,
-                borderRadius: 6, fontFamily: 'ui-monospace, monospace', fontSize: '0.95em', color: C.text,
+                borderRadius: 6, fontFamily: 'var(--ds-font-family-code, ui-monospace, monospace)', fontSize: '0.95em', color: C.text,
               },
             }, display),
           )
@@ -1823,7 +1880,7 @@
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [sampleKey, streaming])
       const derived = React.useMemo(
-        () => checked.ok && !computationOnly ? deriveState(checked.derivePlan, state) : { state, errors: 0 },
+        () => checked.ok && !computationOnly ? IUI_AST.deriveState(checked.derivePlan, state) : { state, errors: 0 },
         [checked, computationOnly, state],
       )
       const parserDiagnostics = Array.isArray(degraded) ? degraded : []
@@ -1835,9 +1892,50 @@
       const degradation = [...parserDiagnostics, ...checked.diagnostics]
       const degradedCount = parserDiagnostics.length + checked.degraded
       const ast = checked.ast
-      // All bindings read the same state, including computed values.
-      const scopedState = derived.state
       const deriveErrors = derived.errors
+      const { node, visible, textOf } = createNodeRenderer({
+        scopedState: derived.state, state, setState, ast, sampleKey, activePlayback, streaming, enter,
+        density, adaptive, openDetails, setOpenDetails,
+      })
+      const frame = DENSITY_STYLE[adaptive ? 'inline' : density]
+      const hasOutput = (item) => {
+        if (!visible(item)) return false
+        if (item.degraded === true) return textOf(item.props.text).trim() !== ''
+        if (item.type === 'derive' || DENSITY_CONTROLS.has(item.type) || (item.type === 'button' && item.props.action !== 'copy')) return false
+        if (['column', 'row', 'grid', 'card', 'paragraph', 'views', 'view'].includes(item.type)) return item.children.some(hasOutput)
+        return true
+      }
+      if ((degradedCount > 0 || deriveErrors > 0) && !hasOutput(ast.root)) {
+        return renderIuiFallback({ fallback: ast.fallback, format, errors: degradation, degraded: deriveErrors > 0 ? [String(deriveErrors) + ' derive errors'] : [], streaming, source })
+      }
+      return h(
+        'div',
+        // 流式分片期间不挂入场动画：逐分片重挂载会让淡入闪成频闪
+        {
+          className: enter ? 'miopiik-enter' : undefined,
+          'data-iui-output': 'ok',
+          'data-iui-format': format ?? 'json',
+          'data-iui-degraded': String(degradedCount),
+          'data-iui-diagnostics': degradation.length > 0 ? diagnosticText(degradation) : undefined,
+          'data-iui-streaming': streaming === true ? '1' : undefined,
+          'data-iui-live-origin': mountedWhileStreaming.current ? '1' : undefined,
+          'data-iui-density': density,
+          'data-iui-surface': adaptive || density === 'inline' ? 'flow' : 'frame',
+          'data-iui-derive-errors': String(deriveErrors),
+          style: { display: 'flex', flexDirection: 'column', minWidth: 0, overflowWrap: 'anywhere', ...frame, gap: DENSITY_STYLE[density].gap },
+        },
+        // inline 密度嵌在正文里：标题用小号弱化样式，避免抢正文层级
+        ast.title ? h('div', { style: density === 'inline' ? { fontSize: 11, fontWeight: 600, color: C.muted, lineHeight: '16px' } : { fontSize: 13, fontWeight: 600 } }, ast.title) : null,
+        node(ast.root, 'root'),
+        streaming !== true && (degradedCount > 0 || deriveErrors > 0) ? renderIuiNotice('部分内容暂不可用。', { 'data-iui-partial': '1', style: { color: C.muted, fontSize: '0.875em' } }) : null,
+      )
+    }
+
+    /** Both the legacy sheet and HTML component slots paint the same validated nodes. */
+    function createNodeRenderer({
+      scopedState, state, setState, ast, sampleKey, activePlayback, streaming, enter,
+      density, adaptive, openDetails, setOpenDetails,
+    }) {
       const scope = { state: scopedState, data: {} }
       const resolve = (value) => IUI_AST.resolveValue(value, scope)
       const visible = (item) => isItemVisible(item, resolve, scope)
@@ -1888,9 +1986,9 @@
         if (item.degraded === true) return fallbackNode(item.props.text, key, 'div')
         if (item.type === 'derive') return null
         if (item.type === 'text') {
-          const text = resolveText(props.text)
+          const text = resolveReadout(item, 'text')
           return text === undefined ? renderIuiNotice(item.fallback, { key, 'data-iui-binding-unavailable': '1' })
-            : h('div', { key, style: { fontSize: 12, lineHeight: '18px', color: C.text } }, textOf(text))
+            : h('div', { key, 'data-iui-text': '' }, textOf(text))
         }
         if (item.type === 'divider') {
           const label = resolveText(props.label)
@@ -2064,7 +2162,7 @@
             if (!visible(child)) return null
             if (child.degraded === true) return fallbackNode(child.props.text, key2, 'span')
             if (child.type === 'text') {
-              const text = resolveText(child.props.text)
+              const text = resolveReadout(child, 'text')
               return h('span', { key: key2, 'data-iui-binding-unavailable': text === undefined ? '1' : undefined }, text === undefined ? (child.fallback || '—') : textOf(text))
             }
             if (child.type === 'badge') {
@@ -2088,7 +2186,7 @@
           }
           return h(
             'div',
-            { key, 'data-iui-inline': String(item.children.length), style: { display: 'block', fontSize: 13, lineHeight: '22px', color: C.text, overflowWrap: 'break-word' } },
+            { key, 'data-iui-inline': String(item.children.length), style: { display: 'block', overflowWrap: 'break-word' } },
             ...item.children.map(inline),
           )
         }
@@ -2257,8 +2355,7 @@
           ].filter((part) => part !== '').join(' · ')
           const tableNode = h(
             'table',
-            // max-content + min-width:100%：内容放得下时仍铺满整行，放不下时保持真实列宽交给容器横向滚动。
-            { 'aria-label': captionText === '' ? `数据表，${rows.length} 行 ${columns.length} 列` : captionText, style: { width: 'max-content', minWidth: '100%', borderCollapse: 'collapse', fontSize: 12, color: C.text } },
+            { 'aria-label': captionText === '' ? `数据表，${rows.length} 行 ${columns.length} 列` : captionText, style: { width: columns.length < 4 ? '100%' : 'auto', borderCollapse: 'collapse', color: C.text } },
             positional ? null : h(
               'thead',
               null,
@@ -2266,7 +2363,7 @@
                 'tr',
                 null,
                 ...columns.map((column, index) =>
-                  h('th', { key: `h${index}`, scope: 'col', style: { textAlign: 'left', padding: '6px 8px', borderBottom: `1px solid ${C.border}`, color: C.muted, fontWeight: 500 } }, String(column)),
+                  h('th', { key: `h${index}`, scope: 'col' }, String(column)),
                 ),
               ),
             ),
@@ -2279,7 +2376,7 @@
                   { key: `r${rowIndex}` },
                   ...columns.map((_, cellIndex) => {
                     const rowLabel = positional && cellIndex === 0
-                    return h(rowLabel ? 'th' : 'td', { key: `c${cellIndex}`, scope: rowLabel ? 'row' : undefined, style: { padding: '6px 8px', borderBottom: `1px solid ${C.border}`, textAlign: rowLabel ? 'left' : undefined, fontWeight: rowLabel ? 500 : undefined } }, cellText(Array.isArray(row) ? row[cellIndex] : ''))
+                    return h(rowLabel ? 'th' : 'td', { key: `c${cellIndex}`, scope: rowLabel ? 'row' : undefined }, cellText(Array.isArray(row) ? row[cellIndex] : ''))
                   }),
                 ),
               ),
@@ -2431,38 +2528,7 @@
         }
         return null
       }
-      const frame = DENSITY_STYLE[adaptive ? 'inline' : density]
-      const hasOutput = (item) => {
-        if (!visible(item)) return false
-        if (item.degraded === true) return textOf(item.props.text).trim() !== ''
-        if (item.type === 'derive' || DENSITY_CONTROLS.has(item.type) || (item.type === 'button' && item.props.action !== 'copy')) return false
-        if (['column', 'row', 'grid', 'card', 'paragraph', 'views', 'view'].includes(item.type)) return item.children.some(hasOutput)
-        return true
-      }
-      if ((degradedCount > 0 || deriveErrors > 0) && !hasOutput(ast.root)) {
-        return renderIuiFallback({ fallback: ast.fallback, format, errors: degradation, degraded: deriveErrors > 0 ? [String(deriveErrors) + ' derive errors'] : [], streaming, source })
-      }
-      return h(
-        'div',
-        // 流式分片期间不挂入场动画：逐分片重挂载会让淡入闪成频闪
-        {
-          className: enter ? 'miopiik-enter' : undefined,
-          'data-iui-output': 'ok',
-          'data-iui-format': format ?? 'json',
-          'data-iui-degraded': String(degradedCount),
-          'data-iui-diagnostics': degradation.length > 0 ? diagnosticText(degradation) : undefined,
-          'data-iui-streaming': streaming === true ? '1' : undefined,
-          'data-iui-live-origin': mountedWhileStreaming.current ? '1' : undefined,
-          'data-iui-density': density,
-          'data-iui-surface': adaptive || density === 'inline' ? 'flow' : 'frame',
-          'data-iui-derive-errors': String(deriveErrors),
-          style: { display: 'flex', flexDirection: 'column', minWidth: 0, overflowWrap: 'anywhere', ...frame, gap: DENSITY_STYLE[density].gap },
-        },
-        // inline 密度嵌在正文里：标题用小号弱化样式，避免抢正文层级
-        ast.title ? h('div', { style: density === 'inline' ? { fontSize: 11, fontWeight: 600, color: C.muted, lineHeight: '16px' } : { fontSize: 13, fontWeight: 600 } }, ast.title) : null,
-        node(ast.root, 'root'),
-        streaming !== true && (degradedCount > 0 || deriveErrors > 0) ? renderIuiNotice('部分内容暂不可用。', { 'data-iui-partial': '1', style: { color: C.muted, fontSize: '0.875em' } }) : null,
-      )
+      return { node, visible, textOf }
     }
 
     /** A disclosure whose open state belongs to its IUI fragment. */
@@ -2615,17 +2681,39 @@
       danger: ['rgba(218,54,51,0.16)', '#d1242f'],
     }
 
-    const HTML_FRAME_MIN = 120
+    const HTML_FRAME_MIN = 28
     const HTML_FRAME_MAX = 1600
 
-    /** 沙箱文档帧：高度按内容自动收紧（rc.14）。sandbox 只加 allow-same-origin、绝不加 allow-scripts——
-     *  文档里的 JS 仍然一行都不执行，父页面仅获得「读尺寸」的能力。 */
+    function htmlFrameSource(stripped) {
+      const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'">'
+      const theme = FRAME_THEME.readHostTheme(typeof document === 'undefined' ? null : document)
+      // The browser opens the document head for the first meta tag. Keep the
+      // policy ahead of all authored content, including comments and styles.
+      return '<!doctype html>' + csp + FRAME_THEME.framePresetStyle(theme) + stripped
+    }
+
+    // Only the host can mount trusted components. The frame still has no script permission.
+    const createPortal = (() => { try { return require('react-dom').createPortal } catch { return undefined } })()
+
+    function HtmlComponents({ data }) {
+      const activePlayback = React.useRef(null)
+      const { node } = createNodeRenderer({
+        scopedState: data.scopedState, setState: data.setState, sampleKey: data.revision,
+        activePlayback, streaming: false, enter: false, density: 'inline', adaptive: true,
+      })
+      return data.slots.map(({ el, item }, index) => createPortal(
+        h('div', { 'data-iui-output': 'html', 'data-iui-surface': 'flow' }, node(item, String(index))), el, String(index),
+      ))
+    }
+
     function IuiHtmlFrame(props) {
+      const [components, setComponents] = React.useState(null)
+      // 主题变化只替换预设 CSS，srcdoc 变化会重置用户已展开的 details、已选的 radio 等。
+      const doc = React.useMemo(() => htmlFrameSource(props.markup), [props.markup])
       const frameRef = React.useRef(null)
-      const [frameHeight, setFrameHeight] = React.useState(props.initial)
       const measure = React.useCallback((event) => {
         // onLoad 事件里拿 currentTarget（ref 在某些宿主渲染器里不可用），挂载期用 ref。
-        const frame = (event !== null && event !== undefined && event.currentTarget) || frameRef.current
+        const frame = event?.type === 'load' ? event.currentTarget : frameRef.current
         if (frame === null || frame === undefined) return
         try {
           const inner = frame.contentDocument
@@ -2645,40 +2733,115 @@
           frame.style.height = previous
           if (next > 0) {
             const applied = Math.min(HTML_FRAME_MAX, Math.max(HTML_FRAME_MIN, Math.ceil(next)))
-            // 同时写 DOM 与 state：DOM 立即生效（不依赖一次重渲染），state 保证后续重渲染不被初始值覆盖。
-            frame.style.height = applied + 'px'
-            setFrameHeight(applied)
+            // 高度只作用于这个 DOM 节点，不重挂载含原生交互状态的文档。
+            frame.style.height = (applied + Math.max(0, frame.offsetHeight - frame.clientHeight)) + 'px'
           }
         } catch {
           // 读不到尺寸（跨源/未就绪）：保持初始高度，不影响文档本身
         }
       }, [])
       React.useEffect(() => {
-        measure()
-        if (typeof setTimeout !== 'function') return undefined
-        // 字体与 data: 图片可能在 load 之后才定高，补两次
-        const timers = [setTimeout(measure, 120), setTimeout(measure, 600)]
-        return () => {
-          for (const timer of timers) clearTimeout(timer)
+        const frame = frameRef.current
+        if (!frame) return undefined
+        let disposeElements
+        let componentStyle
+        let observer
+        let body
+        let pending
+        const schedule = () => {
+          if (pending !== undefined) return
+          pending = requestAnimationFrame(() => {
+            pending = undefined
+            measure()
+          })
         }
-      }, [measure])
-      return h('iframe', {
+        const detach = () => {
+          disposeElements?.()
+          disposeElements = undefined
+          componentStyle?.remove()
+          componentStyle = undefined
+          observer?.disconnect()
+          body?.removeEventListener('toggle', measure, true)
+          if (pending !== undefined) cancelAnimationFrame(pending)
+          pending = undefined
+        }
+        // 只观察内部正文，避免把外层高度的写入当作新内容。srcdoc 更换后重新绑定。
+        const watch = () => {
+          const inner = frame.contentDocument
+          if (body && body === inner?.body) return
+          detach()
+          setComponents(null)
+          frame.removeAttribute('data-iui-diagnostics')
+          frame.removeAttribute('data-iui-degraded')
+          body = inner?.body
+          if (!body || inner.readyState === 'loading') { body = undefined; return }
+          body.addEventListener('toggle', measure, true)
+          if (inner.URL === 'about:srcdoc') INLINE_MARKS.mountFrameMarks(body)
+          if (!props.streaming && inner.URL === 'about:srcdoc') {
+            const report = errors => {
+              frame.setAttribute('data-iui-degraded', String(errors.length))
+              if (errors.length) frame.setAttribute('data-iui-diagnostics', diagnosticText(errors))
+              else frame.removeAttribute('data-iui-diagnostics')
+            }
+            const publish = typeof createPortal !== 'function' ? undefined : data => {
+              if (!componentStyle) {
+                componentStyle = inner.createElement('style')
+                componentStyle.textContent = IUI_CHROME
+                inner.head.prepend(componentStyle)
+              }
+              setComponents(data)
+            }
+            try {
+              disposeElements = HTML_ELEMENTS.mountHtmlElements(body, { publish, report })
+            } catch {
+              report(['无法初始化 HTML 扩展'])
+            }
+          }
+          if (typeof ResizeObserver === 'function') {
+            observer = new frame.contentWindow.ResizeObserver(schedule)
+            observer.observe(body)
+          }
+          measure()
+        }
+        const syncTheme = () => {
+          const preset = frame.contentDocument?.querySelector('style[' + FRAME_THEME.FRAME_PRESET_ATTR + ']')
+          if (!preset) return
+          const css = FRAME_THEME.framePresetCss(FRAME_THEME.readHostTheme(frame.ownerDocument))
+          if (preset.textContent !== css) preset.textContent = css
+        }
+        const themeObserver = new MutationObserver(syncTheme)
+        for (const host of [frame.ownerDocument.documentElement, frame.ownerDocument.body]) {
+          themeObserver.observe(host, { attributeFilter: ['data-ds-dark-theme', 'style'] })
+        }
+        frame.addEventListener('load', watch)
+        frame.addEventListener('load', syncTheme)
+        watch()
+        return () => {
+          themeObserver.disconnect()
+          frame.removeEventListener('load', syncTheme)
+          frame.removeEventListener('load', watch)
+          detach()
+        }
+      }, [measure, doc, props.streaming])
+      const frame = h('iframe', {
         ref: frameRef,
         'data-miopiik-html-doc': '1',
         sandbox: 'allow-same-origin',
-        srcdoc: props.doc,
+        srcdoc: doc,
         title: props.title,
         loading: 'lazy',
         onLoad: measure,
-        style: { ...props.frameStyle, height: frameHeight },
+        style: { ...props.frameStyle, boxSizing: 'border-box', height: props.initial },
       })
+      if (typeof createPortal !== 'function') return frame
+      return h(React.Fragment, null, frame, components && h(HtmlComponents, { key: components.revision, data: components }))
     }
 
-    /** ```html 沙箱文档（F-42）：完整静态 HTML 经 iframe 渲染——JS 一行不执行（浏览器引擎级强制），
-     *  CSP 强制零网络；脚本块双保险剔除；高度自动按内容收紧（<!-- height: 480 --> 仅作首次绘制高度）；
+    /** ```html 沙箱文档（F-42）：HTML 经 iframe 渲染，扩展只在流式结束后绑定——JS 一行不执行（浏览器引擎级强制），
+     *  CSP 限制子资源加载；脚本块双保险剔除；高度自动按内容收紧（<!-- height: 480 --> 仅作首次绘制高度）；
      *  超出 256KB 预算降级为提示文本。
      *  风格统一：渲染时从宿主采样设计令牌，注入 mi-* 预设样式（文档自有 <style> 在后，永远能覆盖预设）。 */
-    function renderHtmlBlock(raw) {
+    function renderHtmlBlock(raw, streaming = false) {
       if (typeof raw !== 'string' || raw.trim() === '') return null
       if (raw.length > 262144) {
         return h('div', { 'data-miopiik-html-fallback': 'oversize', style: { fontSize: 12, color: C.muted } }, '（HTML 文档超出 256KB 预算，未渲染）')
@@ -2687,22 +2850,14 @@
       const initial = Math.min(HTML_FRAME_MAX, Math.max(HTML_FRAME_MIN, hint === null ? 320 : Number(hint[1])))
       const stripped = raw.replace(/<script[\s\S]*?<\/script\s*>/giu, '')
       const titleMatch = /<title>([\s\S]{0,120}?)<\/title>/iu.exec(stripped)
-      const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">'
-      const theme = FRAME_THEME.readHostTheme(typeof document === 'undefined' ? null : document)
-      const injection = csp + FRAME_THEME.framePresetStyle(theme)
-      const doc = /<head[^>]*>/iu.test(stripped)
-        ? stripped.replace(/<head([^>]*)>/iu, (match) => match + injection)
-        : /<html[^>]*>/iu.test(stripped)
-          ? stripped.replace(/<html([^>]*)>/iu, (match) => match + '<head>' + injection + '</head>')
-          : injection + stripped
       // srcdoc 是「属性值 → 文档」的二次解析：再转义一次会让 &lt; 变成字面量、
       // 并把 class="x" 洗成未加引号的 class=&quot;x&quot;（类名带引号 → 所有 class 选择器静默失效）。
       // 直接交给 srcdoc（setAttribute 不做实体解码），文档里的实体与引号原样生效。
       return h(IuiHtmlFrame, {
-        doc,
+        markup: stripped, streaming,
         title: titleMatch === null ? '内嵌 HTML 文档（无脚本沙箱）' : String(titleMatch[1]).trim(),
         initial,
-        frameStyle: { width: '100%', border: `1px solid ${theme.border}`, borderRadius: theme.rlg, background: 'transparent', display: 'block', minWidth: 0, maxWidth: '100%' },
+        frameStyle: { width: '100%', border: 'none', background: 'transparent', display: 'block', minWidth: 0, maxWidth: '100%' },
       })
     }
 
@@ -2727,7 +2882,7 @@
     function IuiFenceLayer({ lang, code, streaming, children }) {
       try {
         if (!iuiIsEnabled()) return children
-        if (lang === 'html') return renderHtmlBlock(code) ?? children
+        if (lang === 'html') return renderHtmlBlock(code, streaming) ?? children
         return renderIuiFence(code, streaming ? 'live' : 'complete')
       } catch {
         return children

@@ -7,7 +7,7 @@ test('无宿主文档时回退内置色板：预设 CSS 自带全部 mi-* 变量
   const theme = readHostTheme(null)
   assert.equal(theme.accent, '#4176e6')
   const css = framePresetCss(theme)
-  for (const name of ['--mi-bg', '--mi-surface1', '--mi-text', '--mi-muted', '--mi-border', '--mi-accent', '--mi-r-lg', '--mi-font']) {
+  for (const name of ['--mi-bg', '--mi-surface1', '--mi-text', '--mi-muted', '--mi-border', '--mi-accent', '--mi-on-accent', '--mi-r-lg', '--mi-font']) {
     assert.ok(css.includes(name + ':'), '预设应包含变量 ' + name)
   }
   for (const cls of ['.mi-card', '.mi-row', '.mi-grid', '.mi-metric', '.mi-badge', '.mi-callout', '.mi-progress', '.mi-divider']) {
@@ -53,6 +53,6 @@ test('从宿主采样设计令牌：颜色经探针解析成绝对色值，非�
   assert.equal(theme.text, 'rgb(240, 246, 252)')
   assert.equal(theme.font, 'Inter, sans-serif', '字体令牌直接取原文')
   assert.equal(theme.rlg, 'calc(8px + 4px)', 'calc() 原样保留')
-  assert.equal(theme.rmd, '8px', '含 var() 的令牌不可搬进不透明文档，回退内置值')
+  assert.equal(theme.rmd, readHostTheme(null).rmd, '含 var() 的令牌不可搬进不透明文档，回退内置值')
   assert.equal(theme.mono, readHostTheme(null).mono, '缺失令牌保持内置回退')
 })

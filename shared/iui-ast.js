@@ -10,7 +10,7 @@
  *  - 预算（节点数/深度/数据量）在这里统一拒绝，由调用方决定降级策略。
  */
 
-import { EXPR_LIMITS, compileExpr } from './iui-expr.js'
+import { EXPR_LIMITS, compileExpr, evaluateExpr } from './iui-expr.js'
 
 export const IUI_VERSION = 'iui/1'
 
@@ -39,7 +39,7 @@ export const REGISTRY = Object.freeze({
   view: { props: { label: 'string', caption: 'string?', value: 'value?' }, children: true },
   repeat: { props: { items: 'value' }, children: true },
   rect: { props: { x: 'number', y: 'number', at: 'value?', width: 'number', height: 'number', rx: 'number?', fill: 'string?', stroke: 'string?', strokeWidth: 'number?', opacity: 'number?' }, children: false },
-  circle: { props: { cx: 'number', cy: 'number', at: 'value?', r: 'number', fill: 'string?', stroke: 'string?', strokeWidth: 'number?', opacity: 'number?' }, children: false },
+  circle: { props: { cx: 'number', cy: 'number', at: 'value?', drag: 'string?', r: 'number', fill: 'string?', stroke: 'string?', strokeWidth: 'number?', opacity: 'number?' }, children: false },
   line: { props: { x1: 'number', y1: 'number', x2: 'number', y2: 'number', from: 'value?', to: 'value?', stroke: 'string?', strokeWidth: 'number?', strokeDasharray: 'string?', opacity: 'number?' }, children: false },
   path: { props: { d: 'string', points: 'value?', fill: 'string?', stroke: 'string?', strokeWidth: 'number?', opacity: 'number?' }, children: false },
   label: { props: { x: 'number', y: 'number', at: 'value?', dx: 'number?', dy: 'number?', text: 'value', fill: 'string?', size: 'number?', align: 'string?', opacity: 'number?' }, children: false },
@@ -119,7 +119,7 @@ export function chartMatrix(series, xScale, xUnit) {
   for (let i = 0; i < series.length; i += 1) {
     const item = series[i]
     if (xScale === 'linear') {
-      if (!Array.isArray(item)) return null
+      if (!Array.isArray(item) || item.length !== 2) return null
       const [rawX, y] = item
       const x = chartCoordinate(rawX, xUnit)
       if (!Number.isFinite(x) || !Number.isFinite(y) || (i > 0 && x < rows[i - 1][0])) return null
@@ -129,7 +129,7 @@ export function chartMatrix(series, xScale, xUnit) {
     let label = String(i + 1)
     let raw
     if (typeof item === 'number') raw = item
-    else if (Array.isArray(item) && item.length >= 2) {
+    else if (Array.isArray(item) && item.length === 2) {
       label = String(item[0])
       raw = item[1]
     } else if (isRecord(item)) {
@@ -233,7 +233,7 @@ function compileDataset(value) {
   return compiled.ok ? compiled : null
 }
 
-const READOUT_FIELDS = { metric: ['value', 'delta'], progress: ['value', 'max'] }
+const READOUT_FIELDS = { text: ['text'], metric: ['value', 'delta'], progress: ['value', 'max'] }
 
 /** Readout expressions are state-only; other strings retain their existing interpretation. */
 function compileReadoutExpression(value) {
@@ -443,7 +443,7 @@ export function drawingProps(type, props, resolve = null, inlineValue = null) {
   if (expanded === null) return null
   const safe = {}
   for (const [key, rule] of Object.entries(REGISTRY[type].props)) {
-    if (type === 'drawing' && key === 'bind') continue
+    if (type === 'drawing' && key === 'bind' || type === 'circle' && key === 'drag') continue
     if (DRAWING_POINT_INPUTS.has(key) || (type === 'view' && key === 'value')) continue
     let value = expanded[key]
     if (value === undefined && rule.endsWith('?')) continue
@@ -544,6 +544,20 @@ function orderDerives(entries) {
     }
   }
   return { ordered, cyclic }
+}
+
+/** Compile once, then reuse the order for the current selection. */
+export function deriveState(plan, baseState) {
+  const selected = selectDerivePlan(plan, baseState)
+  let state = baseState
+  let errors = selected.errors
+  for (const { name, compiled } of selected.ordered) {
+    const result = evaluateExpr(compiled, { state })
+    const next = result.ok ? writeStatePath(state, name, result.value) : state
+    if (next === state) errors += 1
+    state = next
+  }
+  return { state, errors }
 }
 
 const derivePlanCache = new WeakMap()
@@ -658,7 +672,7 @@ export function validateAst(input) {
     return { id: `${path}-degraded`, type: 'text', props: { text }, children: [], degraded: true }
   }
 
-  const walk = (node, depth, path, parentType, parentBoundDrawing = false, deriveGuards = []) => {
+  const walk = (node, depth, path, parentType, parentBoundDrawing = false, deriveGuards = [], viewport = null) => {
     if (depth > LIMITS.depth) {
       fatal.push(`${path} 超过最大深度 ${LIMITS.depth}`)
       return null
@@ -964,6 +978,17 @@ export function validateAst(input) {
         || (!Number.isFinite(props.cursor) && readBinding(props.cursor).scope !== 'state'))) {
         return failNode(node, path, 'chart.cursor 需要数值横轴，以及数值或 $state.* 绑定')
       }
+      // A single named sequence has an ordinal axis. Never discard the tail
+      // as extra fields of a pair or invent coordinates for a numeric axis.
+      if (props.kind === 'line' && props.xScale === undefined && props.xUnit === undefined
+        && props.marks === undefined && Array.isArray(props.series) && props.series.length === 1) {
+        const row = props.series[0]
+        if (Array.isArray(row) && row.length > 2 && row.length <= LIMITS.series + 1
+          && typeof row[0] === 'string' && row.slice(1).every(Number.isFinite)) {
+          const points = row.slice(1).map((y, i) => [i + 1, y])
+          props = { ...props, series: [[row[0], points]] }
+        }
+      }
       const seriesBinding = readBinding(props.series)
       const namedTraces = props.kind === 'line' && seriesBinding.scope === undefined ? chartTraces(seriesBinding.literal, props.xUnit) : null
       if (namedTraces !== null && props.xScale === undefined) props = { ...props, xScale: 'linear' }
@@ -1000,6 +1025,18 @@ export function validateAst(input) {
         : 1), 0)
       if (views.length > DRAWING_MAX_VIEWS) return failNode(node, path, `drawing 最多支持 ${DRAWING_MAX_VIEWS} 个 view`)
       if (count === 0 || count > DRAWING_MAX_SHAPES) return failNode(node, path, `drawing 需要 1–${DRAWING_MAX_SHAPES} 个图形原语`)
+    }
+    // A drag target owns one declared point. Computed geometry and repeat templates are read-only.
+    if (node.type === 'circle' && props.drag !== undefined) {
+      const point = readBinding(props.at)
+      const initial = resolveValue(props.at, { state })
+      if (typeof props.drag !== 'string' || !props.drag.trim() || props.drag.length > 80 || inRepeatTemplate
+        || point.scope !== 'state' || !drawingPoint(initial) || !viewport
+        || initial[0] < 0 || initial[1] < 0 || initial[0] > viewport.width || initial[1] > viewport.height
+        || writeStatePath(state, point.key, [initial[0] === 0 ? 1 : 0, initial[1]]) === state) {
+        return failNode(node, path, 'circle.drag 需要名称和画布内可写的 at="$state.点" 初始坐标 [x,y]，不可放进 repeat')
+      }
+      bindPaths.push(point.key)
     }
     const geometryExpressions = {}
     const readoutExpressions = {}
@@ -1099,7 +1136,7 @@ export function validateAst(input) {
           ? [...deriveGuards, { path: binding.key, value: child.props?.value }]
           : deriveGuards
         const walked = walk(child, depth + 1, `${path}.children[${index}]`, childParent,
-          node.type === 'drawing' && binding !== null, childGuards)
+          node.type === 'drawing' && binding !== null, childGuards, node.type === 'drawing' ? props : viewport)
         if (walked === null) return null
         if (node.type === 'views' && walked.type !== 'view') continue
         children.push(walked)

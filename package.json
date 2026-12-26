@@ -1,8 +1,8 @@
 {
   "name": "miopiik-iui",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
-  "description": "MiOpIIk IUI adds interactive charts, tables, diagrams, and status badges to DeepSeek Harness (DSH) Web chat.",
+  "description": "Inline highlights, HTML and SVG visuals, and interactive charts and controls in DeepSeek Harness (DSH) Web chat.",
   "license": "MIT",
   "main": "index.js",
   "engines": {
@@ -27,17 +27,10 @@
     "index.js",
     "examples.js",
     "client.js",
-    "renderer.js",
-    "settings.js",
-    "shared/",
     "locale/*.json",
     "cordis.patch.yml",
-    "tools/build.mjs",
-    "tools/install-plugin.mjs",
-    "tools/check-release.mjs",
-    "tools/icon-check.mjs",
-    "tools/verify-pack.mjs",
     "README.md",
+    "README.zh-CN.md",
     "LICENSE"
   ],
   "dsh": {
@@ -62,7 +55,9 @@
     "miopiik",
     "iui",
     "markdown",
-    "declarative-ui",
+    "html",
+    "svg",
+    "inline-tags",
     "interactive-charts",
     "interactive-diagrams",
     "data-visualization"

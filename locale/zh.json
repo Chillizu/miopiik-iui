@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MiOpIIk IUI",
-    "description": "声明式 Markdown 界面：在 DSH 原生对话中呈现状态、可视化与本地交互。独立插件，按浏览器控制渲染。"
+    "description": "在 DSH Web 回复里标注重点、查看 HTML 和 SVG 图解，拖动控件就能看到图表随之变化。"
   }
 }

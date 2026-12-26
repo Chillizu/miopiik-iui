@@ -151,7 +151,8 @@ test('Host 输出约定独立注入，不占用工具面', () => {
   })
   assert.equal(sections.length, 2)
   assert.equal(sections[0].name, 'miopiik-iui:render-contract')
-  assert.match(sections[0].text(), /miopiik-ml/u)
+  assert.match(sections[0].text(), /html 围栏/u)
+  assert.doesNotMatch(sections[0].text(), /miopiik-ml/u)
   assert.equal(sections[1].text(), '')
   assert.match(IUI_CHARTER, /由你按内容判断/u)
   assert.doesNotMatch(IUI_CHARTER, /优先普通 Markdown/u)
@@ -379,11 +380,17 @@ test('原生围栏层尊重浏览器渲染开关：关闭时交还宿主代码�
   const sample = '<ui><metric label="次数" value="12"/></ui>'
   const child = { type: 'pre', props: { children: ['native-code'] } }
   const off = loadStandalonePlugin({ preference: '0' })
-  const offLayer = off.slots.find((slot) => slot.metadata.name === 'conversation.chat.markdown.fence' && slot.metadata.key === 'iui')
-  assert.equal(offLayer.render({ lang: 'iui', code: sample, streaming: false, children: child }), child)
   const on = loadStandalonePlugin()
-  const onLayer = on.slots.find((slot) => slot.metadata.name === 'conversation.chat.markdown.fence' && slot.metadata.key === 'iui')
-  assert.notEqual(onLayer.render({ lang: 'iui', code: sample, streaming: false, children: child }), child)
+  for (const [lang, code] of [['iui', sample], ['html', '<mi-value expr="1 + 1"></mi-value>']]) {
+    const layer = app => app.slots.find(slot => slot.metadata.name === 'conversation.chat.markdown.fence' && slot.metadata.key === lang)
+    const props = { lang, code, streaming: false, children: child }
+    assert.equal(layer(off).render(props), child)
+    assert.notEqual(layer(on).render(props), child)
+    if (lang === 'html') {
+      assert.equal(layer(on).render({ ...props, streaming: true }).props.streaming, true)
+      assert.equal(layer(on).render(props).props.streaming, false)
+    }
+  }
 })
 
 test('增强生成读取 profile 的确认状态，并通过 Host 持久化，不写浏览器偏好', async () => {
@@ -444,4 +451,17 @@ test('鼓励程度通过 Host 配置表单读取、持久化并显示在插件�
   assert.ok(options().every((node) => node.props.disabled === true), '只读 profile 应禁用鼓励程度选项')
   snapshot = { status: 'unavailable' }
   assert.equal(options().length, 0)
+})
+
+test('旧 profile 有 htmlFirst 字段时，插件页也只保留显示与表达偏好', () => {
+  const value = { enhancedVisuals: true, htmlFirst: false, encouragement: 'balanced' }
+  const page = loadStandalonePlugin({ configForm: {
+    subscribe() { return () => {} },
+    getSnapshot() { return { status: 'ready', value, writable: true } },
+  } })
+  const nodes = renderPage(page.slots)
+  assert.equal(nodes.some(n => n.props?.['aria-label'] === '优先使用 HTML'), false)
+  assert.equal(nodes.some(n => n.props?.['aria-label'] === '增强视觉构思'), true)
+  assert.equal(page.storage.size, 0)
+  assert.equal(page.getReloads(), 0)
 })

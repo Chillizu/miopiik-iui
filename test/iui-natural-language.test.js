@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { chartMatrix, readBinding, tableMatrix, validateAst } from '../shared/iui-ast.js'
 import { evaluateExpr } from '../shared/iui-expr.js'
 import { parseMiopiikMl } from '../shared/miopiik-ml.js'
-import { IUI_CHARTER, IUI_VISUAL_GUIDANCE } from '../index.js'
+import { IUI_CHARTER, IUI_VISUAL_GUIDANCE, IUI_SYNTAX_REFERENCE } from '../index.js'
 import { iuiBlocks } from './helpers/fences.js'
 
 const compile = (source) => {
@@ -118,23 +118,16 @@ test('安全边界：恶意 state key、协议外链接、错误图表输入安�
   assert.deepEqual(readBinding('$state.__proto__.polluted'), { literal: '$state.__proto__.polluted' })
 })
 
-test('模型常驻章程把用不用交给模型判断，并给出可解析的完整示例', () => {
+test('模型常驻章程把用不用交给模型判断，示例独立用于离线语法回归', () => {
   const prompt = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  assert.match(prompt, /miopiik-ml/u)
+  assert.match(prompt, /html 围栏/u)
   assert.match(prompt, /由你按内容判断/u)
-  assert.match(prompt, /不要为了画界面去查源码/u)
+  assert.match(prompt, /无需查源码/u)
   assert.doesNotMatch(prompt, /优先普通 Markdown/u)
   assert.doesNotMatch(prompt, /展示协议（Extra 层，删掉也不影响主干）/u)
 
-  const blocks = iuiBlocks(IUI_CHARTER + '\n' + IUI_VISUAL_GUIDANCE)
-    .map((block) => block.raw)
-  assert.ok(blocks.length >= 3, '基础约定和增强指引应包含完整围栏示例')
-  for (const block of blocks) {
-    const parsed = parseMiopiikMl(block)
-    assert.equal(parsed.ok, true, block)
-    const result = validateAst(parsed.doc)
-    assert.equal(result.ok, true, block)
-    assert.equal(result.degraded + parsed.degraded.length, 0, block)
+  for (const text of [IUI_CHARTER, IUI_VISUAL_GUIDANCE, IUI_SYNTAX_REFERENCE]) {
+    assert.deepEqual(iuiBlocks(text), [])
   }
 })
 

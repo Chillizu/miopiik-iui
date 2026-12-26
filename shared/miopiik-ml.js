@@ -1,5 +1,5 @@
 /**
- * miopiik-ml v1 —— 面向模型的声明式表达层（实验）。
+ * miopiik-ml v1 历史消息读取器。
  *
  * 三层分工：
  *   1) 本文件：模型可读的标签式声明 → 解析成**原始 AST 文档**（不校验预算/属性语义）；
@@ -309,7 +309,7 @@ function readProps(attrs, keys, rawKeys = null) {
   return props
 }
 
-function readPaneValue(raw) {
+function readChoiceValue(raw) {
   if (typeof raw === 'string' && raw.trim().startsWith('"')) {
     try { return JSON.parse(raw) } catch { /* Preserve unknown values for validation. */ }
   }
@@ -361,7 +361,7 @@ const TEXT_PROPS = Object.freeze({
   view: ['label', 'caption'],
   repeat: ['items'],
   rect: ['x', 'y', 'at', 'width', 'height', 'rx', 'fill', 'stroke', 'strokeWidth', 'opacity'],
-  circle: ['cx', 'cy', 'at', 'r', 'fill', 'stroke', 'strokeWidth', 'opacity'],
+  circle: ['cx', 'cy', 'at', 'drag', 'r', 'fill', 'stroke', 'strokeWidth', 'opacity'],
   line: ['x1', 'y1', 'x2', 'y2', 'from', 'to', 'stroke', 'strokeWidth', 'strokeDasharray', 'opacity'],
   path: ['d', 'points', 'fill', 'stroke', 'strokeWidth', 'opacity'],
   label: ['x', 'y', 'at', 'dx', 'dy', 'text', 'fill', 'size', 'align', 'opacity'],
@@ -454,10 +454,26 @@ export function parseMiopiikMl(source, { streaming = false } = {}) {
     const name = /^\$derive\.([A-Za-z_][A-Za-z0-9_]{0,63})$/u.exec(value)?.[1]
     return name && declared.has(name) ? '$state.' + name : value
   }
+  // Some replies use the controls' bind spelling on readouts. Accept only a
+  // declared top-level state or derive, never an expression or a writable binding.
+  function readoutBinding(value) {
+    if (typeof value !== 'string') return undefined
+    const path = readPath(value)
+    const name = /^\$state\.([A-Za-z_][A-Za-z0-9_]{0,63})$/u.exec(path)?.[1]
+    if (!name || ['__proto__', 'prototype', 'constructor'].includes(name)) return undefined
+    return Object.hasOwn(state, name) || declared.has(name) ? path : undefined
+  }
   const compile = (element, parentType) => {
     if (element.name === '#text') return { kind: 'text', text: String(element.text ?? '') }
     const attrs = normalizeAttrs(element)
+    // Older replies sometimes used the declared input name as bind. Resolve only
+    // an existing top-level state. Actions, derived values and paths stay strict.
+    if (['slider', 'segmented', 'toggle', 'input'].includes(element.name)
+      && typeof attrs.bind === 'string' && Object.hasOwn(state, attrs.bind) && !declared.has(attrs.bind)) {
+      attrs.bind = readoutBinding('$state.' + attrs.bind) ?? attrs.bind
+    }
     if (typeof attrs.when === 'string') attrs.when = readPath(attrs.when)
+    if (element.name === 'metric' && attrs.value === undefined) attrs.value = readoutBinding(attrs.bind)
     if (element.name === 'metric' && typeof attrs.value === 'string') {
       const match = /^\{\{\s*(\$(?:state|derive)\.[a-zA-Z_][\w]{0,63})\s*\}\}\s*([\p{L}%]{0,12})$/u.exec(attrs.value)
       if (match && (!match[2] || attrs.unit === undefined) && !['__proto__', 'prototype', 'constructor'].includes(match[1].split('.')[1])) {
@@ -521,7 +537,8 @@ export function parseMiopiikMl(source, { streaming = false } = {}) {
       return compiled(props)
     }
     if (element.name === 'text') {
-      const text = typeof element.attrs.text === 'string' ? element.attrs.text : innerText
+      const text = typeof element.attrs.text === 'string' ? element.attrs.text
+        : innerText || (drawingLabel ? '' : readoutBinding(attrs.bind) ?? '')
       if (text === '') return degrade('没有内容')
       const geometry = drawingLabel ? readProps(attrs, TEXT_PROPS.label, RAW_PROPS.label) : {}
       return compiled({ ...control, ...geometry, text })
@@ -592,10 +609,13 @@ export function parseMiopiikMl(source, { streaming = false } = {}) {
       )
       if (children.length === 0 && type !== 'view') return degrade('容器内没有可渲染内容')
       const props = { ...control, ...readProps(attrs, TEXT_PROPS[element.name] ?? [], RAW_PROPS[element.name] ?? null) }
-      if (type === 'view' && attrs.value !== undefined) props.value = readPaneValue(attrs.value)
+      if (type === 'view' && attrs.value !== undefined) props.value = readChoiceValue(attrs.value)
       return compiled(props, VIEW_LAYOUTS.has(type) ? groupPeerViews(children) : children)
     }
     const props = { ...control, ...readProps(attrs, TEXT_PROPS[element.name] ?? [], RAW_PROPS[element.name] ?? null) }
+    if (type === 'button' && (props.action === 'set' || props.action === 'append') && attrs.value !== undefined) {
+      props.value = readChoiceValue(attrs.value)
+    }
     if (type === 'segmented' && Array.isArray(props.options) && props.options.every(Number.isFinite)) {
       props.options = props.options.map(value => ({ label: String(value), value }))
     }
