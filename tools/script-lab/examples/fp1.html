@@ -1,0 +1,164 @@
+<style>
+#fp {--a:light-dark(#1557b1,#90c0ff);--b:light-dark(#a54319,#ffa879);--c:light-dark(#007565,#68dbc2);--line:light-dark(#d8dfe9,#454a53);--ink:light-dark(#172237,#f2f4f7);--soft:light-dark(#f3f6fa,#242933);color:var(--ink);font:15px/1.7 system-ui,sans-serif;max-width:810px;margin:auto;padding:clamp(6px,2vw,18px);overflow-wrap:anywhere}
+#fp *{box-sizing:border-box}
+#fp h2,#fp h3{margin:5px 0 10px;color:inherit}
+#fp p {margin:9px 0}
+#fp small{letter-spacing:.1em;color:var(--c);font-weight:650}
+#fp button,#fp select,#fp input{color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;cursor:pointer}
+#fp button:hover,#fp button[aria-pressed=true]{background:var(--soft);color:var(--a);border-color:var(--a)}
+#fp .row,#fp nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#fp nav{margin:12px 0 20px;font-size:14px}
+#fp .box{background:var(--soft);padding:12px;border-radius:12px;margin:12px 0}
+#fp .eq{display:flex;flex-wrap:wrap;gap:9px;align-items:center;justify-content:center;margin:17px 0;font-variant-numeric:tabular-nums}
+#fp .mat{display:grid;gap:2px;padding:3px 6px;border-inline:2px solid;border-radius:6px;text-align:center;line-height:2.1}
+#fp .mat>*{min-width:31px;padding:0 4px;border-radius:5px}
+#fp .mat button{border:1px solid var(--line);color:var(--c)}
+#fp .A{color:var(--a)}#fp .B{color:var(--b)}#fp .C{color:var(--c)}
+#fp .mat .lit{background:currentColor}
+#fp .lit b{color:light-dark(white,#101620)}
+#fp .focus{font-size:18px;text-align:center;font-weight:600}
+#fp summary{cursor:pointer;color:var(--a);padding:7px 0}
+#fp details{border-bottom:1px solid var(--line);padding:4px 0}
+#fp svg{display:block;width:100%;max-height:235px}
+#fp label{display:flex;gap:7px;align-items:center}
+#fp [hidden]{display:none}
+@media(max-width:480px){#fp .eq{gap:5px;font-size:13px}#fp .mat{padding:2px 3px}#fp .mat>*{min-width:23px;padding:1px}#fp nav button{font-size:13px;padding:5px 7px}}
+</style>
+<main id="fp" lang="zh-CN">
+<small>PEARSON EDEXCEL · IAL FP1 / WFM01</small>
+<h2>矩阵相乘，为什么要行乘列？</h2>
+<nav></nav>
+<section>
+<h3>01　先看尺寸，再算一个格子</h3>
+<p>矩阵的大小按「行数 × 列数」写。<b>左边的列数必须等于右边的行数</b>。所以 (m × n)(n × p) 得到 m × p，里面的 n 决定每格有几项相加。</p>
+<div class="row"><select id="pair" aria-label="例题"><option>长方形矩阵</option><option>两个方阵</option><option>矩阵乘列向量</option><option>不能相乘</option></select><button id="swap">交换次序</button></div>
+<div id="dims" class="focus"></div>
+<div id="product" class="eq"></div>
+<div class="box" id="explain" aria-live="polite"></div>
+<p>点选结果中的数。第 i 行第 j 列的元素等于左矩阵<b class="A">第 i 行</b>与右矩阵<b class="B">第 j 列</b>对应相乘后求和。记作 (AB)ᵢⱼ = Σₖ aᵢₖ bₖⱼ。</p>
+<details><summary>为什么是这个规则？</summary><p>把右矩阵的每一列看作一个输入向量。左矩阵的每一行是一条计算输出的规则。比如第一行是 [2, −1, 3]，就把输入 (x, y, z) 算成 2x − y + 3z。每条规则作用于每个输入一次，刚好填满乘积矩阵。</p></details>
+<details><summary>和数乘、加减有什么不同？</summary><p>kA 把 A 每个元素乘 k。A ± B 要求同尺寸，逐格相加减。AB 不逐格乘，甚至可以让两个不同尺寸的矩阵相乘。</p></details>
+</section>
+<section hidden>
+<h3>02　交换次序，图形会去哪儿？</h3>
+<p>取 A 为绕原点逆时针旋转 90°，B 为沿 x 方向拉伸。每个点写成列向量 v，<b>ABv = A(Bv)</b>，先执行右边的 B。</p>
+<div class="row"><button id="order">切换 AB / BA</button><label>拉伸倍数 <select id="factor"><option>1</option><option selected>2</option><option>3</option></select></label></div>
+<div class="eq" id="composite"></div>
+<div class="box"><div id="route"></div><svg id="plane" viewBox="-4.6 -3.7 9.2 7.4" role="img" aria-label="原三角形、第一步和最终位置"></svg><div id="track"></div></div>
+<p>三角形顶点分别为 (0,0)、(1,0)、(1,1)。原面积 ½，变换后面积为 <b id="area"></b>。把所有顶点并排写成列，一次相乘就能得到全部像点。</p>
+<details><summary>如何认出一个变换矩阵？</summary><p>观察第一列和第二列。它们分别是 (1,0) 和 (0,1) 的像。把这两列拼起来就能反推矩阵。以下用分号分隔两行。</p>
+<p>关于 x 轴反射 [1,0; 0,−1]，关于 y 轴反射 [−1,0; 0,1]。关于 y=x 反射 [0,1; 1,0]，关于 y=−x 反射 [0,−1; −1,0]。</p>
+<p>绕原点逆时针转 θ 为 [cos θ,−sin θ; sin θ,cos θ]。沿 x、y 方向伸缩分别为 [k,0; 0,1]、[1,0; 0,k]。以原点为中心放缩为 kI，k ≠ 0，负值会同时反向。</p></details>
+</section>
+<section hidden>
+<h3>03　能不能把变换倒回去？</h3>
+<p>取 A = [2,1; 4,t]。两列代表单位正方形的两条边变换后的方向。改变 t，找出使两列落在同一条直线上的 t 值。</p>
+<label>t <input type="range" min="-2" max="6" value="3" id="t" style="flex:1"><output id="tv"></output></label>
+<div class="eq" id="inverse"></div><div class="box" id="det"></div>
+<p>对 A = [a,b; c,d]，det A = ad − bc。面积乘以 |det A|，负号表示方向翻转。det(AB) = det A · det B。</p>
+<p>det A ≠ 0 时，A⁻¹ = [d,−b; −c,a] / det A。可用 AA⁻¹ = A⁻¹A = I 验算。奇异矩阵没有逆矩阵。</p>
+<details open><summary>乘积求逆，为什么顺序要反过来？</summary><p>A、B 都可逆时，(AB)⁻¹ = B⁻¹A⁻¹。验证时把中间一对先消掉，ABB⁻¹A⁻¹ = AIA⁻¹ = I。</p><p>解 AX = B 要左乘 A⁻¹，得 X = A⁻¹B。解 XA = B 要右乘，得 X = BA⁻¹。不可随手写成 B/A。</p></details>
+<details><summary>乘法定律与陷阱</summary><p>尺寸相容时有结合律 (AB)C = A(BC)、分配律 A(B+C) = AB+AC 和 (A+B)C = AC+BC。k(AB) = (kA)B = A(kB)。通常 AB ≠ BA。</p>
+<p>若 A 为 m × n，则 IₘA = AIₙ = A。方阵才可连续自乘，A² = AA，A⁰ = I。例：90° 旋转矩阵 R 有 R² = −I、R⁴ = I，故 R²⁰²⁶ = −I。</p>
+<p>(A+B)² = A²+AB+BA+B²。只有 AB = BA 才能合并中间两项。非零矩阵相乘也可能为零，例如 [1,0;0,0] 与 [0,0;0,1]。消去公共方阵前，先检查它是否可逆。</p></details>
+</section>
+<section hidden>
+<h3>04　自己做一次</h3>
+<div id="quiz"></div>
+</section>
+<div class="row" style="margin-top:16px;justify-content:space-between"><button id="prev">上一节</button><span id="progress"></span><button id="next">下一节</button></div>
+</main>
+<script>
+(()=>{
+const root=document.querySelector('#fp'), q=id=>root.querySelector('#'+id)
+const names=['行乘列','变换顺序','逆与面积','自测']
+let page=0,flip=false,reverse=false,i=0,j=1,score=0
+const send=extra=>window.dsh?.context({topic:'FP1 矩阵乘法',section:names[page],...extra})
+function matrix(M,t='',row=-1,col=-1) {
+  const tag=t==='C'?'button':'span'
+  return '<div class="mat '+t+'" style="grid-template-columns:repeat('+M[0].length+',auto)">'+
+    M.map((r,x)=>r.map((v,y)=>{
+      const lit=t==='C'?x===row&&y===col:x===row||y===col
+      return '<'+tag+' class="'+(lit?'lit':'')+'" data-r="'+x+'" data-c="'+y+'" aria-label="第'+(x+1)+'行第'+(y+1)+'列 '+v+'"><b>'+v+'</b></'+tag+'>'
+    }).join('')).join('')+'</div>'
+}
+const mul=(a,b)=>a.map(row=>b[0].map((_,y)=>row.reduce((s,n,k)=>s+n*b[k][y],0)))
+const size=m=>m.length+' × '+m[0].length
+const num=x=>x<0?'('+x+')':x
+function product(){
+  const A=[[1,2],[-1,3]]
+  const pair=q('pair').selectedIndex
+  const list=[[[[2,-1,3],[1,4,0]],[[1,2],[3,0],[-1,4]]],[A,[[2,0],[1,-2]]],[A,[[2],[-1]]],[A,[[1],[2],[3]]]][pair]
+  const [a,b]=flip?list.reverse():list
+  const label=flip?'BA':'AB',ok=a[0].length===b.length
+  if(i>=a.length||j>=b[0].length)i=j=0
+  const c=ok?mul(a,b):null
+  q('dims').textContent='('+size(a)+') ('+size(b)+') → '+(ok?size(c):'未定义')
+  q('product').innerHTML=matrix(a,'A',ok?i:-1)+' × '+matrix(b,'B',-1,ok?j:-1)+(ok?' = '+matrix(c,'C',i,j):'')
+  q('explain').innerHTML=ok?'<div class="focus">'+label+' 的第 '+(i+1)+' 行，第 '+(j+1)+' 列</div><div class="focus">'+a[i].map((v,k)=>'<span class="A">'+num(v)+'</span> × <span class="B">'+num(b[k][j])+'</span>').join(' + ')+' = <b class="C">'+c[i][j]+'</b></div>':'左边有 '+a[0].length+' 列，右边有 '+b.length+' 行，无法一一配对。'
+  send({example:pair+1,order:label,cell:ok?[i+1,j+1]:null,result:ok?c[i][j]:null})
+}
+q('product').onclick=e=>{
+ const btn=e.target.closest('button')
+ if(!btn)return
+ i=+btn.dataset.r;j=+btn.dataset.c;product()
+ q('product').querySelector('button.lit').focus({preventScroll:true})
+}
+q('swap').onclick=()=>{flip=!flip;product()}
+q('pair').onchange=()=>{flip=false;i=j=0;product()}
+function transform(){
+ const k=+q('factor').value,A=[[0,-1],[1,0]],B=[[k,0],[0,1]],a=reverse?B:A,b=reverse?A:B,c=mul(a,b)
+ const order=reverse?'BA':'AB'
+ q('composite').innerHTML=order+' = '+matrix(a)+' × '+matrix(b)+' = '+matrix(c)
+ const V=[[0,1,1],[0,0,1]],mid=mul(b,V),end=mul(a,mid)
+ const point=m=>'('+m[0][2]+', '+m[1][2]+')'
+ q('route').textContent=reverse?'先旋转 90°，再沿 x 方向拉伸':'先沿 x 方向拉伸，再旋转 90°'
+ let lines=''
+ for(let t=-3;t<=3;t++)lines+='<path stroke="currentColor" opacity="'+(t?'.10':'.52')+'" stroke-width=".018" d="M-4 '+t+'H4 M'+t+' -3.4V3.4"/>'
+ function poly(m,color,dash){
+  return '<polygon points="'+m[0].map((x,n)=>x+','+(-m[1][n])).join(' ')+'" fill="'+color+'" fill-opacity=".13" stroke="'+color+'" stroke-width=".055" stroke-dasharray="'+dash+'"/>'
+ }
+ q('plane').innerHTML=lines+poly(end,'var(--c)','none')+poly(V,'var(--a)','none')+poly(mid,'var(--b)','.15 .09')+'<g fill="currentColor" font-size=".34"><text x="4.1" y=".1">x</text><text x=".1" y="-3.3">y</text><text x=".9" y=".38">1</text><text x=".1" y="-1">1</text></g>'
+ q('track').innerHTML='<b class="A">起点 '+point(V)+'</b> → <b class="B">虚线 '+point(mid)+'</b> → <b class="C">终点 '+point(end)+'</b>'
+ q('area').textContent=k/2
+ send({order,k,endpoint:point(end)})
+}
+q('order').onclick=()=>{reverse=!reverse;transform()}
+q('factor').onchange=transform
+function inverse(){
+ const t=+q('t').value,d=2*t-4
+ q('tv').value=t
+ q('inverse').innerHTML='A = '+matrix([[2,1],[4,t]])+(d?' A⁻¹ = (1 / '+num(d)+') '+matrix([[t,-1],[-4,2]]):'')
+ q('det').textContent='det A = 2 × '+num(t)+' − 4 = '+d+'。'+(d?'可逆，面积变为原来的 '+Math.abs(d)+' 倍。'+(d<0?'方向翻转。':''):'两列共线，整个平面被压到一条直线上，无法唯一还原输入。')
+ send({t,determinant:d})
+}
+q('t').oninput=inverse
+const questions=[
+ ['(3 × 2)(2 × 4) 的尺寸？',['2 × 2','3 × 4','不能乘'],1,'中间的 2 相同，外侧留下 3 和 4。'],
+ ['[2,−1;3,4] 乘 [1,5;2,−3]，右上角是多少？',['7','−7','13'],2,'第一行乘第二列，2 × 5 + (−1) × (−3) = 13。'],
+ ['先做 P 再做 Q，列向量的组合矩阵？',['QP','PQ','P+Q'],0,'Q(Pv) = (QP)v，最右边先作用。'],
+ ['A、B 均可逆，AX = B 的解？',['BA⁻¹','A⁻¹B','AB⁻¹'],1,'在两侧同时左乘 A⁻¹。'],
+ ['det A = −3，原面积 5，像的面积？',['−15','5/3','15'],2,'面积乘以行列式绝对值。'],
+ ['P、Q 可逆，(PQ)⁻¹ 等于？',['Q⁻¹P⁻¹','P⁻¹Q⁻¹','PQ'],0,'先撤销 P，再撤销 Q。']]
+const answers=[]
+function quiz(){
+ score=answers.filter((v,k)=>v===questions[k][2]).length
+ q('quiz').innerHTML=questions.map(([title,opts,key,note],n)=>'<p><b>'+(n+1)+'. '+title+'</b></p><div class="row">'+opts.map((opt,k)=>'<button data-n="'+n+'" data-k="'+k+'" aria-pressed="'+(answers[n]===k)+'">'+opt+'</button>').join('')+'</div>'+(answers[n]===undefined?'':'<div class="box">'+(answers[n]===key?'正确。':'再想想。')+note+'</div>')).join('')+'<p>答对 '+score+' / 6</p>'
+ send({score,answered:answers.filter(Number.isInteger).length})
+}
+q('quiz').onclick=e=>{if(e.target.tagName==='BUTTON'){answers[+e.target.dataset.n]=+e.target.dataset.k;quiz()}}
+function show(n){
+ page=n
+ root.querySelectorAll('section').forEach((s,k)=>s.hidden=k!==n)
+ root.querySelectorAll('nav button').forEach((b,k)=>b.setAttribute('aria-pressed',k===n))
+ q('prev').disabled=!n
+ q('next').textContent=n===3?'回到开头':'下一节'
+ q('progress').textContent=(n+1)+' / 4'
+ ;[product,transform,inverse,quiz][n]()
+}
+names.forEach((text,n)=>{const b=document.createElement('button');b.textContent=text;b.onclick=()=>show(n);root.querySelector('nav').append(b)})
+q('prev').onclick=()=>show(Math.max(0,page-1))
+q('next').onclick=()=>show((page+1)%4)
+show(0)
+})()
+</script>

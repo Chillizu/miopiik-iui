@@ -99,7 +99,7 @@ export function planDiagram(edges, nodeMeta, laneCount) {
 
 /** 取每个节点矩形、标题矩形和 anchors 之间的相对位置，做端口分配与正交布线。 */
 function buildAnchors(anchors) {
-  const boxes = {}
+  const boxes = Object.create(null)
   for (const [id, anchor] of Object.entries(anchors)) {
     if (anchor === null || typeof anchor !== 'object') continue
     boxes[id] = {
@@ -187,23 +187,26 @@ function segmentHitsBox(segment, box) {
  */
 export function layoutDiagram({ edges, anchors, titles = [], nodeMeta, plan, width, gridBottom }) {
   const nodeBoxes = buildAnchors(anchors)
-  const laneAnchor = []
-  for (const [id, anchor] of Object.entries(anchors)) {
+  // Illustrated nodes shrink to their content. Route outside the widest
+  // extent on each side, even when the first node is a small icon.
+  const bounds = []
+  for (const [id, box] of Object.entries(nodeBoxes)) {
     const meta = nodeMeta[id]
-    if (meta === undefined || anchor === null || typeof anchor !== 'object') continue
-    if (laneAnchor[meta.lane] === undefined) laneAnchor[meta.lane] = anchor
+    if (meta === undefined) continue
+    const lane = bounds[meta.lane] ??= { left: Infinity, right: -Infinity }
+    lane.left = Math.min(lane.left, box.left)
+    lane.right = Math.max(lane.right, box.right)
   }
   const pinX = (gap, track, count) => {
-    const left = laneAnchor[gap].cx + laneAnchor[gap].halfW
-    const right = laneAnchor[gap + 1].cx - laneAnchor[gap + 1].halfW
+    const left = bounds[gap].right
+    const right = bounds[gap + 1].left
     const usable = Math.max(0, right - left - 16)
     return left + 8 + (usable * (track + 1)) / (count + 1)
   }
   let lastLane = -1
   for (const meta of Object.values(nodeMeta)) if (meta !== undefined) lastLane = Math.max(lastLane, meta.lane)
   const rightX = (track, count) => {
-    const last = laneAnchor[lastLane]
-    const left = last.cx + last.halfW
+    const left = bounds[lastLane].right
     const usable = Math.max(0, width - left - 16)
     return left + 8 + (usable * (track + 1)) / (count + 1)
   }

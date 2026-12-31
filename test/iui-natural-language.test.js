@@ -1,10 +1,11 @@
+import { legacyBundle } from './helpers/legacy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chartMatrix, readBinding, tableMatrix, validateAst } from '../shared/iui-ast.js'
 import { evaluateExpr } from '../shared/iui-expr.js'
 import { parseMiopiikMl } from '../shared/miopiik-ml.js'
-import { IUI_CHARTER, IUI_VISUAL_GUIDANCE, IUI_SYNTAX_REFERENCE } from '../index.js'
+import { IUI_CHARTER, IUI_VISUAL_GUIDANCE, IUI_SYNTAX_REFERENCE } from '../legacy-index.js'
 import { iuiBlocks } from './helpers/fences.js'
 
 const compile = (source) => {
@@ -119,7 +120,7 @@ test('安全边界：恶意 state key、协议外链接、错误图表输入安�
 })
 
 test('模型常驻章程把用不用交给模型判断，示例独立用于离线语法回归', () => {
-  const prompt = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const prompt = IUI_CHARTER
   assert.match(prompt, /html 围栏/u)
   assert.match(prompt, /由你按内容判断/u)
   assert.match(prompt, /无需查源码/u)
@@ -154,7 +155,7 @@ test('模型把步骤说明写成正文或 label/desc 时归一到既有属性',
 
 
 test('客户端块级渲染复用受控 AST 与状态绑定', () => {
-  const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const client = legacyBundle
   assert.match(client, /IUI_AST.chartMatrix/u)
   assert.match(client, /resolveText\(props\.unit\)/u)
 })

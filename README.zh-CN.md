@@ -1,49 +1,28 @@
 # MiOpIIk IUI
 
-**Version 0.5.0** · 正式版 · [English](https://github.com/Chillizu/miopiik-iui/blob/main/README.md) · [标记与示例](https://github.com/Chillizu/miopiik-iui/blob/main/docs/PROGRAMMABLE-IUI.md)
+**Version 0.6.0** · 正式版 · [English](https://github.com/Chillizu/miopiik-iui/blob/main/README.md)
 
-MiOpIIk IUI 让助手在 DeepSeek Harness（DSH）Web 的同一条回复里，用文字讲结论、用行内标签标出重点，还能画出让你动手试的图。它可以独立安装，无需 [MiOpIIk Agent](https://github.com/Chillizu/miopiik)。
+在 DSH Web 对话中操作图解，带着刚才的选择继续提问。比如拖动离场时间，看看两场演出各会错过几分钟。普通回答仍可只用 Markdown。
 
-## 试一试
-
-> 野餐包场 480 元，另收每人 18 元。可能来 6 到 16 人，至少几个人能把人均费用控制在 60 元以内？我想拖动人数看看。
-
-![DSH Web 示例。12 人时人均 58 元，低于 60 元预算。](https://raw.githubusercontent.com/Chillizu/miopiik-iui/v0.5.0/docs/picnic-zh.png)
-
-上图是一个示例回复。在聊天里把人数从 12 调到 11，人均费用就会从 58 元升到约 61.64 元，超过预算。操作只影响当前片段。
+![用滑块选择离开 A 舞台的时刻](https://raw.githubusercontent.com/Chillizu/miopiik-iui/v0.6.0/docs/festival.png)
 
 ## 安装与升级
 
-需要 Node.js ≥ 23.6 和支持原生 Markdown 围栏的 DSH Web（`^0.3.0-rc.2`）。下例安装到 `web`，使用其他 profile 时替换名称。
+适用于 **DSH Web 0.4.0-rc.2** 和 Node.js ≥ 23.6。请先阅读下方的兼容性和隐私说明。从 [GitHub Release](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.6.0) 下载包，在下载目录运行以下命令。将 web 换成实际的配置名。
 
 ```sh
-dsh plugin --profile web add --save-exact miopiik-iui@0.5.0
+dsh plugin --profile web add ./miopiik-iui-0.6.0.tgz
 ```
 
-升级时在原 profile 运行同一命令。重启对应的 DSH Web 进程并刷新页面，在 **插件 → 已安装 → MiOpIIk IUI** 检查围栏状态。卸载用 `dsh plugin --profile web remove miopiik-iui`，再重启。
+重启对应的 DSH Web 服务并刷新页面，在「插件 → 已安装 → MiOpIIk IUI」查看版本和设置。卸载可运行 `dsh plugin --profile web remove miopiik-iui` 并重启。
 
-也可在 Discover 添加[插件索引](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json)，或从 [GitHub Releases](https://github.com/Chillizu/miopiik-iui/releases/tag/v0.5.0) 下载压缩包和校验文件，在下载目录运行以下命令。
+**兼容性变化**　0.6 只渲染 html 围栏。旧 iui 和 iui-js 围栏会显示源码。旧表达式、图表组件和绑定不再生效。插件不会改写历史消息。依赖旧内容时请保留原始导出和原版环境。仓库提供[一次性迁移工具](https://github.com/Chillizu/miopiik-iui/tree/v0.6.0/tools/script-lab#一次性迁移)，只处理 Markdown 副本，无法转换的内容须人工复核。
 
-```sh
-sha256sum -c SHA256SUMS.txt
-dsh plugin --profile web add ./miopiik-iui-0.5.0.tgz
-```
+## 使用与隐私
 
-## 0.5.0 的变化
+- 模型可组合 HTML、CSS、SVG、Canvas 和原生 JavaScript。控件跟随 DSH 主题，Lucide 图标在本地加载。
+- 静态 HTML 自动显示。脚本须点「运行 JS」才执行。**先查看源码，只运行信任的内容。** 脚本使用独立来源的 iframe，限制外部资源和连接。浏览器沙箱无法保证彻底断网，也无法防止页面卡死。请勿输入敏感信息。
+- **自动引用 IUI 状态默认开启。** 操作后，当前会话的控件读数、近期操作、可见反馈和片段提供的数据可能随下一条消息发送给模型，并保存在日志中。点击「当前状态」预览，移除引用可跳过本次，也可在插件设置中关闭自动引用。
+- 复制和填入空草稿须另行确认，插件不会替你发送消息。可点击文件定位按钮在侧边栏打开工作区文件。
 
-- **行内标记**可在句子里展示标签、高亮、数字、图标和进度。正文仍可只用 Markdown。
-- **图文与交互**使用 `html` 围栏。HTML、局部 CSS、SVG 和 `mi-*` 元素可以混排。控件与表格跟随 DSH 主题和字号，预设动画遵循系统的减少动态效果偏好。
-- **生成偏好**按 profile 生效。IUI 鼓励程度默认为「平衡」，增强视觉构思默认关闭。插件只提供引导，模型自行决定是否配图和如何排版。显示开关仅影响当前浏览器。
-- **兼容性**保留旧版 `iui` 围栏，忽略旧配置 `htmlFirst`。新消息只需学习一套 HTML 扩展。
-
-## 已知限制
-
-聊天 HTML 禁用脚本、联网和表单提交。每个片段有独立的本地状态。模型可能算错或漏画数据，请核对关键数字。
-
-行内标记依赖 DSH Web 的助手正文结构，跳过用户消息、思考、代码和链接。原始会话保留标记，关闭插件或换用其他客户端时可能看到源码。
-
-## 开发
-
-在[源码仓库](https://github.com/Chillizu/miopiik-iui)修改渲染代码后运行 `node tools/build.mjs`。用 `npm test`、`npm run check`、`npm run build:check`、`npm run icon:check` 和 `node tools/verify-pack.mjs` 验证源码与安装包。
-
-[MIT 许可证](https://github.com/Chillizu/miopiik-iui/blob/main/LICENSE)
+[接口与隔离说明](https://github.com/Chillizu/miopiik-iui/tree/v0.6.0/tools/script-lab) · [Discover 索引](https://raw.githubusercontent.com/Chillizu/miopiik-iui/main/dsh-index.json) · [MIT](LICENSE)

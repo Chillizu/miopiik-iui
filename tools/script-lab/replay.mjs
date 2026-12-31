@@ -8,18 +8,19 @@ import { fencedBlocks } from '../../test/helpers/fences.js'
 
 const launcher = fileURLToPath(new URL('./chromium.sh', import.meta.url))
 const themeDir = join(DSH_DIR, 'node_modules/@deepseek-ai/dsh-client-ui-theme/src/styles')
-const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; worker-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
-const head = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '">'
+const browserSource = 'const extraThemeCss = () => \'\';\n' + ['../../shared/lucide-data.js', '../../shared/range.js', '../../shared/icons.js', '../../shared/native-inline.js', '../../shared/frame-theme.js', 'snapshot.js', 'bridge.js', 'recover.js']
+  .map(path => readFileSync(new URL(path, import.meta.url), 'utf8')
+    .replace(/^import .*$/gmu, '').replace(/^export /gmu, '')).join('\n')
 
 export function scriptFragment(markdown) {
-  const blocks = fencedBlocks(markdown).filter(block => block.lang === 'iui-js')
-  if (blocks.length !== 1 || !blocks[0].raw.trim()) throw new Error('需要一个完整、非空的 iui-js 围栏')
+  const blocks = fencedBlocks(markdown).filter(block => block.lang === 'html')
+  if (blocks.length !== 1 || !blocks[0].raw.trim()) throw new Error('需要一个完整、非空的 html 围栏')
   if (Buffer.byteLength(blocks[0].raw) > 65536) throw new Error('试验片段超过 64 KiB')
   return blocks[0].raw
 }
 
 // Instantiate a fresh browser, profile, network namespace and document per sample.
-// The Playwright pipe is for tests only. No host API is injected into the frame.
+// The Playwright pipe is for tests only. Record requests in memory without touching DSH or the clipboard.
 export async function replay(markdown, inspect, { width = 640, height = 720, dark = false } = {}) {
   const raw = scriptFragment(markdown)
   const browser = await loadPlaywright().chromium.launch({
@@ -45,20 +46,17 @@ export async function replay(markdown, inspect, { width = 640, height = 720, dar
     for (const name of ['base.css', 'design-platform.css', 'gradient-shadow-text.css']) {
       await page.addStyleTag({ content: readFileSync(join(themeDir, name), 'utf8') })
     }
-    const source = readFileSync(new URL('../../shared/frame-theme.js', import.meta.url), 'utf8')
-    await page.addScriptTag({ content: source.replace(/^export /gmu, '') })
-    await page.evaluate(({ raw, head, dark }) => {
+    await page.addScriptTag({ content: browserSource })
+    await page.evaluate(({ raw, dark }) => {
+      if (!needsScriptPanel(raw)) throw new Error('静态 HTML 不进入脚本回放')
       document.body.toggleAttribute('data-ds-dark-theme', dark)
-      const frame = document.createElement('iframe')
-      frame.sandbox = 'allow-scripts'
-      frame.referrerPolicy = 'no-referrer'
-      frame.title = 'IUI offline experiment'
-      frame.style.cssText = 'display:block;border:0;width:100%;height:100vh'
-      frame.srcdoc = head + framePresetStyle(readHostTheme(document)) + raw
-      document.body.append(frame)
-    }, { raw, head, dark })
+      window.requests = []
+      window.stopSample = mountScript(document.body, raw,
+        () => framePresetCss(readHostTheme(document)),
+        request => { if (request.kind === 'context') window.panelContext = request.text; else window.requests.push(request) }, message => { throw new Error(message) })
+    }, { raw, dark })
     const frame = page.frameLocator('iframe')
-    await frame.locator('body').waitFor({ state: 'attached' })
+    await page.locator('iframe[data-iui-ready]').waitFor()
     const result = await inspect({ page, frame })
     if (errors.length) throw new Error(JSON.stringify(errors))
     return result

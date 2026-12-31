@@ -1,3 +1,4 @@
+import { legacyBundle } from './helpers/legacy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -55,12 +56,12 @@ test('安全：paragraph 里塞块级组件、非法 tone、非 https 链接、�
 })
 
 test('客户端注册原生 Markdown 围栏层，不占用宿主工具面', () => {
-  const standalone = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const standalone = legacyBundle
   assert.match(standalone, /conversation\.chat\.markdown\.fence/u)
   assert.match(standalone, /IuiFenceLayer/u)
   assert.doesNotMatch(standalone, /__miopiikMarkdownEmbeds/u)
   // 独立包不引用 Agent 包，也不复活旧展示工具
   assert.equal(standalone.includes('miopiik-dsh'), false)
   assert.doesNotMatch(standalone, /ink_view|ink_chart/u)
-  assert.doesNotMatch(readFileSync(new URL('../index.js', import.meta.url), 'utf8'), /tool\(|registerTool/u)
+  assert.doesNotMatch(readFileSync(new URL('../legacy-index.js', import.meta.url), 'utf8'), /tool\(|registerTool/u)
 })

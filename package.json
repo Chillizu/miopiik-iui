@@ -1,13 +1,13 @@
 {
   "name": "miopiik-iui",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
-  "description": "Inline highlights, HTML and SVG visuals, and interactive charts and controls in DeepSeek Harness (DSH) Web chat.",
+  "description": "Interactive HTML, SVG and user-started JavaScript in DSH Web replies with native controls and optional conversation context.",
   "license": "MIT",
   "main": "index.js",
   "engines": {
     "node": ">=23.6",
-    "dsh": "^0.3.0-rc.2"
+    "dsh": "0.4.0-rc.2"
   },
   "scripts": {
     "test": "node --test",
@@ -25,13 +25,15 @@
   "files": [
     "icon.svg",
     "index.js",
-    "examples.js",
+    "presentation.js",
     "client.js",
     "locale/*.json",
     "cordis.patch.yml",
     "README.md",
     "README.zh-CN.md",
-    "LICENSE"
+    "LICENSE",
+    "prompt.mjs",
+    "pre-step.mjs"
   ],
   "dsh": {
     "bundle": {

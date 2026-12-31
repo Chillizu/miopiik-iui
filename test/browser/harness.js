@@ -1,3 +1,4 @@
+import { legacyBundle } from '../helpers/legacy.js'
 /**
  * Shared Chromium harness for IUI renderer browser tests.
  *
@@ -18,7 +19,7 @@ export const folder = join(root, '.dsh', 'tmp', 'browser-test')
 /** Monotonic suffix for per-invocation Chromium profiles (parallel test files must not share one). */
 let profileSequence = 0
 /** Generated client bundle; regenerate with node tools/build.mjs before use. */
-export const bundle = readFileSync(join(root, 'client.js'), 'utf8')
+export const bundle = legacyBundle
 
 /** Local Chromium is optional: env var first, then PATH and common absolute paths. */
 export function findChromium() {

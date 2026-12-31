@@ -155,3 +155,12 @@ test('layoutDiagram：底部跨列边在同轨道的标签/徽章位于网格下
   const bottomTrackYs = layout.paths.map((path) => Math.max(...path.points.map((point) => point.y)))
   assert.equal(new Set(bottomTrackYs).size, 2, '两条底部边应使用不同水平轨道')
 })
+
+test('同列小图标跨过宽插画时，折线沿整列外侧走', () => {
+  const edges = [edge('a', 'f')]
+  const plan = planDiagram(edges, nodeMeta, 2)
+  const mixed = { ...anchors, a: { ...anchors.a, halfW: 12 }, d: { ...anchors.d, halfW: 125 } }
+  const { paths } = layoutDiagram({ edges, anchors: mixed, nodeMeta, plan, width: 580, gridBottom: 280 })
+  const track = paths[0].segments.find(s => !s.horizontal)
+  assert.ok(track.x1 > 225 && track.x1 < 260)
+})

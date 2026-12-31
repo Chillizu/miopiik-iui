@@ -59,15 +59,19 @@ function decorate(parent, streaming) {
 }
 
 /** Scope work to changed prose, including virtualized history and stream → settled transitions. */
-export function mountChatInline(doc) {
+export function mountChatInline(doc, decorateSource) {
+  const settled = el => decorateSource && el.matches('[data-text-interaction-source]') &&
+    el.closest('[data-chat-flow-kind]')?.matches(ROW) && !el.closest(SKIP + ',[data-streaming="true"]')
+  const candidate = el => el.matches(PROSE) || settled(el)
+  const targets = decorateSource ? PROSE + ',[data-text-interaction-source]' : PROSE
   if (!doc?.body || typeof MutationObserver !== 'function') return
   const active = new Map()
   const dirty = new Set()
   const scan = el => {
-    if (el.matches(PROSE)) dirty.add(el)
+    if (candidate(el)) dirty.add(el)
     if (!el.childElementCount) return
     if (el.closest(ROW)) {
-      for (const child of el.querySelectorAll(PROSE)) dirty.add(child)
+      for (const child of el.querySelectorAll(targets)) dirty.add(child)
     } else {
       for (const row of el.querySelectorAll(ROW)) scan(row)
     }
@@ -78,14 +82,15 @@ export function mountChatInline(doc) {
       const el = record.type === 'characterData' ? record.target.parentElement : record.target
       if (!el) continue
       if (record.type === 'attributes') {
-        for (const child of el.querySelectorAll(PROSE)) dirty.add(child)
+        if (active.has(el) || settled(el)) dirty.add(el)
+        for (const child of el.querySelectorAll(targets)) dirty.add(child)
         continue
       }
-      if (active.has(el) || el.matches(PROSE)) dirty.add(el)
+      if (active.has(el) || candidate(el)) dirty.add(el)
       for (const child of record.addedNodes) if (child.nodeType === 1) scan(child)
       if (record.removedNodes.length) removed = true
     }
-    if (removed) for (const el of active.keys()) if (!proseSource(el)) dirty.add(el)
+    if (removed) for (const el of active.keys()) if (!el.isConnected || (!settled(el) && !proseSource(el))) dirty.add(el)
     if (dirty.size) flush()
   })
   const flush = () => {
@@ -95,6 +100,11 @@ export function mountChatInline(doc) {
       for (const el of dirty) {
         active.get(el)?.()
         active.delete(el)
+        if (el.isConnected && settled(el)) {
+          const undo = decorateSource(el)
+          if (undo) active.set(el, undo)
+          continue
+        }
         const source = proseSource(el)
         if (!source) continue
         const undo = decorate(el, source.matches(LIVE))

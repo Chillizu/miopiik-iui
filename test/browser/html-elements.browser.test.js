@@ -260,3 +260,176 @@ test('A failed binding, malformed expression or over-budget fragment cannot eras
   assert.match(result.budget.join(' '), /120/u)
   assert.equal(result.retained, '保留主体')
 })
+
+test('SVG 复用图形、描边和透明度随数值联动，越界时还原原始属性', browser, () => {
+  const source = [
+    '<input name="p" type="range" min="0" max="2" step=".25" value=".25">',
+    '<svg viewBox="0 0 100 50">',
+    '<path id="line" d="M0 0H50" pathLength="10" stroke-dasharray="2 3" mi-draw="$state.p"/>',
+    '<use href="#line" mi-href="5" mi-y="$state.p * 10" opacity=".4" mi-opacity="$state.p"/>',
+    '</svg><button type="reset">复位</button>',
+  ].join('')
+  const result = check('svg-art', [source], ([frame]) => {
+    const doc = frame.contentDocument
+    const path = doc.querySelector('path')
+    const use = doc.querySelector('use')
+    const input = doc.querySelector('input')
+    const snapshot = () => [frame.dataset.iuiDegraded, path.getAttribute('pathLength'), path.getAttribute('stroke-dasharray'),
+      path.getAttribute('stroke-dashoffset'), use.getAttribute('opacity'), use.getAttribute('y'), use.getAttribute('href')]
+    const read = n => {
+      input.value = n
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      return snapshot()
+    }
+    const values = [snapshot(), read(1), read(2), read(0)]
+    doc.querySelector('button').click()
+    return [...values, snapshot()]
+  })
+  const start = ['0', '1', '1 1', '0.75', '0.25', '2.5', '#line']
+  assert.deepEqual(result, [start, ['0', '1', '1 1', '0', '1', '10', '#line'],
+    ['2', '10', '2 3', null, '.4', '20', '#line'], ['0', '1', '1 1', '1', '0', '0', '#line'], start])
+})
+
+test('Opt-in layout wraps whole items, connects visible siblings and leaves custom art alone', browser, () => {
+  const layout = [
+    '<style>.wide{width:180px}.override{display:block;gap:3px}.sample{--mi-min:110px;gap:8px}</style>',
+    '<input type="checkbox" name="first"><button type="reset">恢复</button>',
+    '<ol class="mi-flow"><li mi-if="$state.first">起点</li><li class="wide">一</li>',
+    '<li hidden>隐藏</li><li class="wide">二</li><li>' + '很长的中文'.repeat(8) + '</li></ol>',
+    '<div class="mi-grid sample"><div class="mi-stack"><b>上</b><b>下</b></div>',
+    '<div class="mi-wrap"><span style="width:90px">左</span><span style="width:90px">右</span></div></div>',
+    '<div class="mi-grid"><span>甲</span><span>乙</span></div>',
+    '<section class="mi-stack override"><span>自己排</span></section>',
+    '<div id="plain"><span>一</span>→<span>二</span></div>',
+    '<svg viewBox="0 0 70 20"><g transform="translate(2 3)"><path d="M0 0L50 10"/></g></svg>',
+  ].join('')
+  const result = check('opt-in-layout', [layout], ([frame]) => {
+    const doc = frame.contentDocument
+    const get = s => doc.querySelector(s)
+    const css = (node, pseudo) => frame.contentWindow.getComputedStyle(node, pseudo)
+    const before = el => css(el, '::before').content.includes('→')
+    const items = Array.from(get('ol').children)
+    const arrows = () => items.map(before)
+    const initial = arrows()
+    const wrap = items[3].offsetTop > items[1].offsetTop
+    const left = items[3].getBoundingClientRect().left + parseFloat(css(items[3], '::before').left)
+    get('input').click()
+    const after = arrows()
+    get('button').click()
+    const sideBySide = group => group.children[0].offsetTop === group.children[1].offsetTop
+    return {
+      initial, after, reset: arrows(), wrap, connectorFits: left >= -0.5,
+      grid: [...doc.querySelectorAll('.mi-grid')].map(sideBySide),
+      stack: sideBySide(get('.mi-stack')), narrow: sideBySide(get('.mi-wrap')),
+      override: [css(get('section')).display, css(get('section')).gap],
+      plain: [css(get('#plain')).display, before(get('#plain span:last-child')), get('#plain').textContent],
+      rawSvg: [get('g').getAttribute('transform'), get('path').getAttribute('d')],
+      overflow: doc.body.scrollWidth > frame.clientWidth, errors: frame.dataset.iuiDegraded,
+    }
+  })
+  const initial = [false, false, false, true, true]
+  assert.deepEqual(result, {
+    initial, after: [false, true, false, true, true], reset: initial, wrap: true, connectorFits: true,
+    grid: [true, false], stack: false, narrow: false, override: ['block', '3px'],
+    plain: ['block', false, '一→二'], rawSvg: ['translate(2 3)', 'M0 0L50 10'], overflow: false, errors: '0',
+  })
+})
+
+test('Group transforms compose in fixed order, keep authored transforms and share state with text', browser, () => {
+  const sample = [
+    '<input type="range" name="angle" min="0" max="90" value="0">',
+    '<mi-calc name="p" expr="$state.angle / 90"></mi-calc>',
+    '<svg viewBox="0 0 160 80"><defs><path id="needle" d="M0 0H20"/></defs>',
+    '<g transform="translate(10 20)" mi-scale="1 + $state.p" mi-rotate="$state.angle" mi-translate="[10,10]">',
+    '<use href="#needle" mi-scale="[1,-1]" mi-rotate="[$state.angle,10,10]"/></g></svg>',
+    '<mi-value expr="$state.p"></mi-value><button type="reset">恢复</button>',
+  ].join('')
+  const result = check('svg-transforms', [sample], ([frame]) => {
+    const doc = frame.contentDocument
+    const get = sel => doc.querySelector(sel)
+    const input = get('input')
+    const snapshot = () => {
+      const matrix = get('g').transform.baseVal
+      return [
+        matrix.numberOfItems, get('g').getAttribute('transform'), get('use').getAttribute('transform'),
+        get('use').getAttribute('href'), get('mi-value').textContent, frame.dataset.iuiDegraded,
+      ]
+    }
+    const start = snapshot()
+    input.value = '90'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    const end = snapshot()
+    get('button').click()
+    return [start, end, snapshot()]
+  })
+  const initial = [4, 'translate(10 20) translate(10 10) rotate(0) scale(1)', 'rotate(0 10 10) scale(1 -1)', '#needle', '0', '0']
+  assert.deepEqual(result, [initial,
+    [4, 'translate(10 20) translate(10 10) rotate(90) scale(2)', 'rotate(90 10 10) scale(1 -1)', '#needle', '1', '0'], initial])
+})
+
+test('Invalid transforms drop only the bad part and recover when the input returns in range', browser, () => {
+  const sample = [
+    '<input name="n" type="number" value="2">',
+    '<svg viewBox="0 0 40 40">',
+    '<g transform="translate(5 5)" mi-scale="1 / $state.n" mi-rotate="20"/>',
+    '<g mi-rotate="1 / $state.n"/><g mi-translate="[1]"/><g mi-scale="1000001"/>',
+    '<g mi-rotate="&quot;5) scale(2&quot;"/><g mi-scale="window.open(0)"/>',
+    '<circle mi-translate="[1,2]"/></svg><mi-value expr="$state.n"></mi-value>',
+  ].join('')
+  const result = check('svg-transform-fallback', [sample], ([frame]) => {
+    const doc = frame.contentDocument
+    const read = n => {
+      const el = doc.querySelector('input')
+      el.value = n
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      return [frame.dataset.iuiDegraded, doc.querySelector('mi-value').textContent,
+        ...[...doc.querySelectorAll('g,circle')].map(x => x.getAttribute('transform'))]
+    }
+    return [read(2), read(0), read(4)]
+  })
+  const rejected = [null, null, null, null, null]
+  assert.deepEqual(result, [
+    ['5', '2', 'translate(5 5) rotate(20) scale(0.5)', 'rotate(0.5)', ...rejected],
+    ['7', '0', 'translate(5 5) rotate(20)', null, ...rejected],
+    ['5', '4', 'translate(5 5) rotate(20) scale(0.25)', 'rotate(0.25)', ...rejected],
+  ])
+})
+
+test('组缩放为零时拖动点暂停响应，恢复后仍按变换后的边界移动', browser, () => {
+  const sample = [
+    '<input name="scale" type="range" min="0" max="2" value="1">',
+    '<svg viewBox="0 0 100 100"><g mi-translate="[10,10]" mi-scale="$state.scale">',
+    '<circle mi-drag="pt" cx="40" cy="12" r="4"/></g></svg>',
+    '<mi-value expr="at($state.pt,0)"></mi-value><button type="reset">复位</button>',
+  ].join('')
+  const result = check('drag-in-transformed-group', [sample], ([frame]) => {
+    const doc = frame.contentDocument
+    const errors = []
+    frame.contentWindow.addEventListener('error', e => errors.push(e.message))
+    const input = doc.querySelector('input')
+    const read = () => doc.querySelector('mi-value').textContent
+    function nudge(scale) {
+      input.value = String(scale)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      doc.querySelector('circle').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true }))
+      return read()
+    }
+    const values = [read(), nudge(0), nudge(2), nudge(1)]
+    doc.querySelector('button').click()
+    return [values, read(), errors, frame.dataset.iuiDegraded]
+  })
+  assert.deepEqual(result, [['40', '40', '45', '55'], '40', [], '0'])
+})
+
+test('折行布局在从右到左的容器中反向连接，嵌套子项各自起头', browser, () => {
+  const sample = [
+    '<div class="mi-flow" dir="rtl"><div>1</div><div class="mi-stack">2',
+    '<div class="mi-flow" dir="ltr"><span>3</span><span>4</span></div></div></div>',
+  ].join('')
+  const result = check('nested-rtl-flow', [sample], ([frame]) => {
+    const doc = frame.contentDocument
+    const arrow = el => frame.contentWindow.getComputedStyle(el, '::before').content.match(/[→←]/u)?.[0] || ''
+    return [...doc.querySelectorAll('.mi-flow > *')].map(arrow)
+  })
+  assert.deepEqual(result, ['', '←', '', '→'])
+})

@@ -1,3 +1,4 @@
+import { legacyBundle } from './helpers/legacy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -250,7 +251,7 @@ function loadClient() {
   sandbox.window = sandbox
   sandbox.__ModuleLoader__ = { load(value) { loaded = value } }
   createContext(sandbox)
-  new Script(readFileSync(new URL('../client.js', import.meta.url), 'utf8'), { filename: 'client.js' }).runInContext(sandbox, { timeout: 3000 })
+  new Script(legacyBundle, { filename: 'client.js' }).runInContext(sandbox, { timeout: 3000 })
   assert.equal(loaded.id, 'miopiik-iui')
   const plugin = loaded.factory((name) => {
     if (name === 'react') return React

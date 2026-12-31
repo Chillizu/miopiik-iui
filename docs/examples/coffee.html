@@ -1,0 +1,114 @@
+<title>拿铁和美式，差在哪儿？</title>
+<style>
+  body{--roast:light-dark(#93512f,#edb689);--mi-accent:var(--roast)}
+  header,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header{justify-content:space-between;border-bottom:1px solid var(--mi-border);padding-bottom:14px}
+  header strong{font-size:clamp(18px,4.5vw,23px);letter-spacing:.03em}
+  header span,footer span,small{color:var(--mi-muted);font-size:12px}
+  mi-diagram{max-width:500px;margin:14px auto 22px}
+  mi-node svg.ingredient{width:66px}
+  mi-node svg.cup{width:154px}
+  mi-node small{display:block;font-variant-numeric:tabular-nums}
+  mi-node strong{font-size:15px}
+  footer{border-top:1px solid var(--mi-border);padding-top:14px;gap:6px 12px}
+  footer label{flex:1 1 180px;display:flex;align-items:center;gap:10px}
+  input{flex:1;width:0;min-width:60px}
+  output{font-weight:600;color:var(--roast);min-width:55px}
+  footer span{width:100%}
+</style>
+<header><strong>拿铁和美式，差在哪儿？</strong><span>每杯都用 30 ml 浓缩</span></header>
+<mi-calc name="level" expr="78 - $state.add / 3"></mi-calc>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="latteFill" x2="0" y2="1">
+      <stop stop-color="#a75c2a"/><stop offset=".4" stop-color="#d99351"/><stop offset="1" stop-color="#ffe3b4"/>
+    </linearGradient>
+    <linearGradient id="darkFill" x2="0" y2="1">
+      <stop stop-color="#924924"/><stop offset=".33" stop-color="#61321f"/><stop offset="1" stop-color="#371e1c"/>
+    </linearGradient>
+    <path id="rim" d="M24 21C24 6 126 6 126 21L118 84C116 100 34 100 32 84Z"/>
+    <clipPath id="inside"><use href="#rim"/></clipPath>
+    <g id="glass">
+      <ellipse cx="79" cy="96" rx="60" ry="8" fill="#a4653c" opacity=".14"/>
+      <path d="M123 38C163 27 151 78 119 75" fill="none" stroke="#b5a89b" stroke-width="8"/>
+      <path d="M125 37C162 28 149 76 120 74" fill="none" stroke="#fff9e9" stroke-width="4"/>
+      <use href="#rim" fill="#eacfaf" fill-opacity=".24" stroke="#ac9888" stroke-width="1.8"/>
+    </g>
+    <g id="shine" fill="none" stroke="#fff" stroke-linecap="round">
+      <ellipse cx="75" cy="21" rx="50" ry="11" opacity=".53" stroke-width="2"/>
+      <path d="M32 29l6 48M42 84q16 7 38 6" stroke-width="4" opacity=".48"/>
+      <path d="M118 30l-5 43" stroke-width="3" opacity=".27"/>
+    </g>
+    <g id="foam">
+      <ellipse rx="50" ry="12" fill="#fff2d3"/>
+      <ellipse rx="43" ry="9" fill="#c98749"/>
+      <path fill="#fff6e0" d="M0 8C-48 1-34-9-19-4Q-36 0-6 4C-29-2-14-9-7-5Q-18-2-3 2C-14-7 0-9 0-5C0-9 14-7 3 2Q18-2 7-5C14-9 29-2 6 4Q36 0 19-4C34-9 48 1 0 8"/>
+    </g>
+    <g id="crema">
+      <ellipse rx="50" ry="12" fill="#dd9452"/><ellipse rx="46" ry="10" fill="#6a3119"/>
+      <path d="M-35-3Q-3-14 35-3Q-10-10-27 1Z" fill="#b96c32"/>
+      <g fill="#f5be70"><circle cx="30" cy="1" r="2"/><circle cx="24" cy="4" r="1"/><circle cx="-35" cy="3" r="1.6"/></g>
+    </g>
+  </defs>
+</svg>
+<mi-diagram fallback="拿铁加牛奶，美式加水，两杯都用浓缩咖啡。">
+  <mi-lane label="原料">
+    <mi-node id="milk" label="牛奶">
+      <svg class="ingredient" viewBox="0 0 64 64" aria-hidden="true">
+        <path fill="#d9e9f4" stroke="#427497" stroke-width="2" stroke-linejoin="round" d="M14 20 22 10V5H45V10L51 20V56L34 61 14 56Z"/>
+        <path fill="#91c4df" d="M34 21 44 11 50 21V55L34 60Z"/><path fill="#fff" d="M15 21H33V59L15 55Z"/>
+        <path fill="none" stroke="#427497" stroke-width="2" d="M22 10H45M15 20H34L44 10M34 20V60"/>
+        <path fill="#5da2c8" d="M24 29Q14 43 24 44Q34 43 24 29"/>
+        <path stroke="#5da2c8" stroke-width="3" d="M15 49 33 53"/>
+      </svg>
+    </mi-node>
+    <mi-node id="espresso" label="浓缩咖啡">
+      <svg class="ingredient" viewBox="0 0 64 64" aria-hidden="true">
+        <g transform="rotate(32 39 23)"><ellipse cx="39" cy="23" rx="15" ry="20" fill="#aa6740"/>
+          <path d="M40 4C26 21 52 28 37 42" stroke="#f3c693" stroke-width="3" fill="none"/></g>
+        <g transform="rotate(-46 23 41)"><ellipse cx="23" cy="41" rx="16" ry="21" fill="#613325" stroke="#f4e1c9" stroke-width="2"/>
+          <path d="M24 22C11 38 36 44 21 60" stroke="#cd8753" stroke-width="3" fill="none"/></g>
+      </svg>
+    </mi-node>
+    <mi-node id="water" label="热水">
+      <svg class="ingredient" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M32 4C27 15 11 28 11 40a21 21 0 0 0 42 0C53 28 37 15 32 4Z" fill="#86cbed" stroke="#4889b3" stroke-width="2"/>
+        <path fill="#589fcc" d="M13 40q20 12 38-8C59 61 18 72 13 40"/>
+        <path fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" d="M20 40q0-5 6-12"/>
+      </svg>
+    </mi-node>
+  </mi-lane>
+  <mi-lane label="成品">
+    <mi-node id="latte">
+      <svg class="cup" viewBox="0 0 155 108" aria-hidden="true">
+        <use href="#glass"/>
+        <g clip-path="url(#inside)">
+          <rect width="150" height="100" mi-y="$state.level" fill="url(#latteFill)"/>
+          <use href="#foam" x="75" mi-y="$state.level"/>
+        </g>
+        <use href="#shine"/>
+      </svg>
+      <strong>拿铁</strong><small>加 <mi-value expr="$state.add"></mi-value> ml 牛奶</small>
+    </mi-node>
+    <mi-node id="americano">
+      <svg class="cup" viewBox="0 0 155 108" aria-hidden="true">
+        <use href="#glass"/>
+        <g clip-path="url(#inside)">
+          <rect width="150" height="100" mi-y="$state.level" fill="url(#darkFill)"/>
+          <use href="#crema" x="75" mi-y="$state.level"/>
+        </g>
+        <use href="#shine"/>
+      </svg>
+      <strong>美式</strong><small>加 <mi-value expr="$state.add"></mi-value> ml 热水</small>
+    </mi-node>
+  </mi-lane>
+  <mi-edge from="milk" to="latte"></mi-edge>
+  <mi-edge from="espresso" to="latte"></mi-edge>
+  <mi-edge from="espresso" to="americano"></mi-edge>
+  <mi-edge from="water" to="americano"></mi-edge>
+</mi-diagram>
+<footer>
+  <label>加入量<input type="range" name="add" min="30" max="165" step="15" value="135"><output><mi-value expr="$state.add"></mi-value> ml</output></label>
+  <button type="reset">复位</button>
+  <span>每杯约 <mi-value expr="$state.add + 30"></mi-value> ml，浓缩占 <mi-value expr="round(3000 / ($state.add + 30))"></mi-value>%　·　配比示意，忽略奶泡体积</span>
+</footer>

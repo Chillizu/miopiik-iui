@@ -14,6 +14,7 @@
  */
 
 import { inlineMarkCss } from './inline-marks.js'
+import { extraThemeCss } from './legacy-theme.js'
 
 /** 预设类名统一 mi- 前缀，语义对齐 IUI 同名组件（card/metric/badge/callout/progress…）。 */
 export const FRAME_PRESET_ATTR = 'data-miopiik-frame-preset'
@@ -155,9 +156,9 @@ const TRACK = 'height:4px;border-radius:99px;background:linear-gradient(to var(-
 const THUMB = 'appearance:none;box-sizing:border-box;width:16px;height:16px;border:2px solid var(--mi-accent);border-radius:50%;background:var(--mi-bg);box-shadow:0 0 0 var(--mi-halo,0px) color-mix(in srgb,var(--mi-accent) 10%,transparent),0 1px 2px #0002'
 const RANGE_CSS = `
   :where(input[type=range]){color:var(--mi-accent)}
-  :where(label:not([class],[style]):has(>input[data-mi-range])){display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+  :where(label:not([class],[style]):has(>input[data-mi-range])){display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
   :where(label>input[data-mi-range]){flex:1 1 120px}
-  :where(label:not([class],[style])>input[data-mi-range]+:is(output,mi-value,span:has(>mi-value)):last-child){min-width:5ch;text-align:end;font-variant-numeric:tabular-nums}
+  :where(label:not([class],[style])>input[data-mi-range]+output:last-child){min-width:5ch;text-align:end;font-variant-numeric:tabular-nums}
   :where(input[data-mi-range]:only-child){width:100%}
   :where(input[data-mi-range]){min-width:0;max-width:100%;margin:0;vertical-align:middle;height:32px}
   @media(forced-colors:none){
@@ -188,7 +189,7 @@ const FEEDBACK_CSS = `
   :where(input[type=checkbox],input[type=radio]){vertical-align:-.1em;margin:0;margin-inline-end:.35em;width:1em;height:1em}
   :where(input[type=checkbox]:enabled,input[type=radio]:enabled,label:has(>input:is([type=checkbox],[type=radio]):enabled)){cursor:pointer}
   :where(input:disabled,textarea:disabled,select:disabled,button:disabled){opacity:.45;cursor:not-allowed}
-  :where(input[type=number],output,mi-value,[data-iui-bar-label]){font-variant-numeric:tabular-nums}
+  :where(input[type=number],output){font-variant-numeric:tabular-nums}
   :where(summary:not([data-iui-output] *)){padding-block:4px}
   :where(summary)::marker{color:var(--mi-muted)}
   @media(hover:hover){
@@ -204,14 +205,28 @@ const FEEDBACK_CSS = `
   @media(prefers-reduced-motion:no-preference){
     :where(button,select,textarea,input:not([type]),input[type=text],input[type=search],input[type=number]):where(:not([data-iui-output] *)){transition:background-color .12s ease,border-color .12s ease,box-shadow .12s ease,scale .12s ease}
     :where(button:not([class],[style]),button.mi-primary):where(:enabled:active){scale:.975}
-    :where([mi-if]:not(svg,svg *,[hidden])){transition:opacity .14s ease-out}
-    @starting-style{:where([mi-if]:not(svg,svg *,[hidden])){opacity:0}}
     :where(details)::details-content{opacity:0;transition:opacity .14s ease-out}
     :where(details[open])::details-content{opacity:1}
-    :where(body:not(:has(input:is([type=range],[type=number]):is(:focus,:active),[mi-drag]:is(:active,:focus))) [data-iui-output=html] :is([data-iui-bar-fill],[data-iui-bar-label],[data-iui-chart-zero])){
-      transition:height .16s ease-out,top .16s ease-out,bottom .16s ease-out
-    }
   }
+`
+
+// Layout is opt-in. Keep the DOM and the author's coordinates intact, even
+// when a control hides the first item or a line breaks inside a nested group.
+const LAYOUT_CSS = `
+  :where(.mi-stack,.mi-grid,.mi-wrap){gap:12px;min-width:0}
+  :where(.mi-wrap){gap:8px}
+  :where(button:has(> :is(mi-icon,[data-lucide]):only-child):is([aria-label],[title]):not([class],[style])){min-width:36px;padding-inline:9px}
+  :where(label:not([class],[style]):has(>input:is([type=checkbox],[type=radio]))){display:inline-flex;align-items:center;gap:7px;min-height:28px}
+  :where(label:not([class],[style])>input:is([type=checkbox],[type=radio])){margin:0;flex-shrink:0}
+  :where(textarea){line-height:1.6;resize:vertical}
+  :where(button,select,input,textarea):focus-visible{outline-offset:2px}
+  :where(.mi-stack:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr)}
+  :where(.mi-grid:not([hidden])){
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(var(--mi-min,160px),100%),1fr))
+  }
+  :where(.mi-wrap:not([hidden])){display:flex;align-items:center;flex-wrap:wrap}
+  :where(:is(ol,ul):is(.mi-wrap)){list-style:none;padding-inline-start:0}
+  :where(:is(.mi-wrap,.mi-stack,.mi-grid)>*){min-width:0;max-width:100%;margin-block:0}
 `
 
 /**
@@ -221,7 +236,6 @@ const FEEDBACK_CSS = `
  */
 export function framePresetCss(theme) {
   const t = theme === undefined || theme === null ? FALLBACK : { ...FALLBACK, ...theme }
-  const tone = (name, value) => `[data-tone=${name}]{--mi-tone:${value}}`
   return [
     ':root{',
     `--mi-bg:${t.bg};--mi-surface1:${t.surface1};--mi-surface2:${t.surface2};`,
@@ -243,8 +257,8 @@ export function framePresetCss(theme) {
     ':where(body){display:flow-root;margin:0;background:var(--mi-bg);color:var(--mi-text);font:var(--mi-type-base);overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}',
     ':where(svg,canvas,video,button,input,select,textarea){max-width:100%}',
     ':where(button,input,select,textarea){font:var(--mi-size)/1.5 var(--mi-font);color:inherit;accent-color:var(--mi-accent);min-width:0}',
-    ':where(button){display:inline-flex;justify-content:center;align-items:center;gap:4px;min-height:36px;padding:0 14px;border:.5px solid transparent;border-radius:var(--mi-r-md);box-shadow:inset 0 0 0 var(--mi-hairline) var(--mi-outline);background:transparent}',
-    ':where(select,textarea,input:not([type]),input[type=text],input[type=number],input[type=search]){min-height:32px;padding:0 8px;border:.5px solid var(--mi-input-edge);border-radius:var(--mi-r-md);background:var(--mi-surface1)}',
+    ':where(button){display:inline-flex;justify-content:center;align-items:center;gap:6px;min-height:36px;padding:5px 13px;border:.5px solid transparent;border-radius:var(--mi-r-md);box-shadow:inset 0 0 0 var(--mi-hairline) var(--mi-outline);background:transparent}',
+    ':where(select,textarea,input:not([type]),input[type=text],input[type=number],input[type=search],input[type=time],input[type=date],input[type=email],input[type=url],input[type=password]){min-height:36px;padding:5px 10px;border:.5px solid var(--mi-input-edge);border-radius:var(--mi-r-md);background:var(--mi-surface1)}',
     ':where(input,textarea)::placeholder{color:var(--mi-faint)}',
     ':where(summary,button:enabled,select:enabled,input[type=range]:enabled){cursor:pointer}',
     ':where(button.mi-primary){background:var(--mi-accent);color:var(--mi-on-accent);border:0;box-shadow:none}',
@@ -252,13 +266,7 @@ export function framePresetCss(theme) {
     ':where(:focus-visible){outline:2px solid var(--mi-focus);outline-offset:-2px}',
     RANGE_CSS,
     FEEDBACK_CSS,
-    'mi-calc,mi-if:not([mi-if]),[mi-if][hidden]{display:none!important}',
-    ':where(mi-chart,mi-table,mi-diagram,mi-slider){display:block;min-width:0;max-width:100%}',
-    ':where(mi-slider>label){display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
-    ':where(mi-slider input){min-width:0;flex:1 1 120px}',
-    ':where(circle[mi-drag]){cursor:grab;touch-action:none;user-select:none}',
-    ':where(circle[mi-drag]:active){cursor:grabbing}',
-    ':where(mi-chart,mi-table,mi-diagram){--dsw-alias-label-primary:var(--mi-text);--dsw-alias-label-secondary:var(--mi-muted);--dsw-alias-bg-layer-1:var(--mi-bg);--dsw-alias-border-l2:var(--mi-border);--dsw-alias-brand-primary:var(--mi-accent);--dsw-static-deepseek-500:var(--mi-accent);--dsw-font-family:var(--mi-font);--dsw-font-markdown-base:var(--mi-type-base);--dsw-font-markdown-table:var(--mi-type-table);--dsw-font-markdown-table-head:var(--mi-type-table-head)}',
+    extraThemeCss(),
     ':where(h1,h2,h3){margin:32px 0 16px}',
     ...['h1', 'h2', 'h3', 'h4'].map(tag => `:where(${tag}){font:var(--mi-type-${tag})}`),
     ':where(h4,h5,h6,p,ul,ol,pre){margin:16px 0}',
@@ -274,7 +282,6 @@ export function framePresetCss(theme) {
     ':where(pre code){padding:0;border:0;background:none}',
     // DSH 在三列以内铺满正文。宽表只在自身滚动，避免把整个文档横向撑开。
     ':where(table){border-collapse:collapse;width:100%;max-width:100%;font:var(--mi-type-table)}',
-    // mi-table 已有自己的滚动区和键盘提示，不在表内再加一层滚动。
     ':where(table:not(.miopiik-table-scroll table):has(> :is(thead,tbody,tfoot) > tr > :nth-child(4))){display:block;overflow-x:auto;overscroll-behavior-x:contain}',
     ':where(th,td){box-sizing:content-box;min-width:min(100px,max(0px,50vw - 24px));max-width:min(320px,30vw);padding:10px 16px;text-align:start;border-bottom:.5px solid var(--mi-border-strong);vertical-align:top}',
     ':where(table:has(tr > :nth-child(3):last-child) :is(th,td)){min-width:min(100px,max(0px,33vw - 28px))}',
@@ -290,29 +297,8 @@ export function framePresetCss(theme) {
     '.mi-card>.mi-card-title{display:block;margin:0 0 6px;font:var(--mi-type-table-head);color:var(--mi-text)}',
     '.mi-row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start}',
     '.mi-row>*{flex:1 1 0;min-width:0}',
-    '.mi-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}',
-    '.mi-metric{padding:10px 12px;border:1px solid var(--mi-border);border-radius:var(--mi-r-lg);background:var(--mi-surface1)}',
-    '.mi-metric .mi-label{display:block;font-size:11px;letter-spacing:.2px;color:var(--mi-muted)}',
-    // value 用 inline-block：unit 作为兄弟节点写时也能并排（实测模型常写成 <span class="mi-value">0</span><span class="mi-unit">次</span>）
-    '.mi-metric .mi-value{display:inline-block;margin-top:2px;font-size:21px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}',
-    '.mi-metric .mi-unit{margin-left:3px;font-size:12px;font-weight:400;color:var(--mi-muted)}',
+    LAYOUT_CSS,
     inlineMarkCss(),
-    '.mi-badge{display:inline-block;max-width:100%;padding:0 .65em;border-radius:999px;background:var(--mi-tag);color:var(--mi-text);font:500 .9em/1.5 var(--mi-font)}',
-    '.mi-callout{padding:9px 12px;border:1px solid var(--mi-border);border-left:2px solid var(--mi-border-strong);border-radius:var(--mi-r-md);background:var(--mi-surface1);color:var(--mi-muted);font:var(--mi-type-table)}',
-    '.mi-callout .mi-callout-title{display:block;margin-bottom:3px;color:var(--mi-text);font:var(--mi-type-table-head)}',
-    '.mi-progress{height:6px;border-radius:99px;background:var(--mi-surface2);overflow:hidden}',
-    '.mi-progress>i{display:block;height:100%;border-radius:99px;background:var(--mi-accent)}',
-    '.mi-divider{height:1px;margin:14px 0;background:var(--mi-border)}',
-    '[data-tone]{--mi-tone:var(--mi-muted)}',
-    tone('brand', 'var(--mi-accent)'),
-    tone('success', 'var(--mi-success)'),
-    tone('warn', 'var(--mi-warn)'),
-    tone('danger', 'var(--mi-danger)'),
-    tone('business', 'var(--mi-business)'),
-    '.mi-badge[data-tone]{color:color-mix(in srgb,var(--mi-tone) 53%,var(--mi-text));background:color-mix(in srgb,var(--mi-tone) 12%,transparent)}',
-    '.mi-callout[data-tone]{border-left-color:var(--mi-tone)}',
-    '.mi-progress[data-tone]>i{background:var(--mi-tone)}',
-    '.mi-metric[data-tone] .mi-value{color:var(--mi-tone)}',
   ].join('')
 }
 

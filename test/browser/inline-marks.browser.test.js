@@ -137,10 +137,11 @@ test('同一写法在 HTML 与 Markdown 中共用排版，局部样式可覆盖�
       unsafe: !!p.querySelector('[onload],[onclick],mi-icon,mi-tag'), custom: ink(doc.querySelector('mi-tag:last-child')),
       same, adapts: color !== ink(first(doc)) && ink(first(doc)) === ink(first(p)),
       sandbox: frame.sandbox.value, svg: doc.querySelectorAll('mi-icon svg path').length,
+      lucide: [p, doc].every(root => root.querySelector('svg[data-mi-glyph]')?.getAttribute('viewBox') === '0 0 24 24'),
       fits: p.scrollWidth <= p.clientWidth && doc.documentElement.scrollWidth <= frame.clientWidth,
     }
   })
   const kinds = ['tag', 'mark', 'icon', 'number', 'meter']
   assert.deepEqual(result, { chat: kinds, frame: kinds, markup: true, unsafe: false, custom: 'rgb(18, 52, 86)',
-    same: true, adapts: true, sandbox: 'allow-same-origin', svg: 1, fits: true })
+    same: true, adapts: true, sandbox: 'allow-same-origin', svg: 1, lucide: true, fits: true })
 })

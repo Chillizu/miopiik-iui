@@ -1,3 +1,4 @@
+export { bindRangePaint } from './range.js'
 /** Typed DOM inputs for the script-free HTML frame. No generated event handlers. */
 const INPUT_TYPES = new Set(['range', 'number', 'checkbox', 'radio', 'text', 'search'])
 
@@ -42,42 +43,14 @@ export function expandSlider(slot) {
   slot.replaceChildren(label)
 }
 
-// Keep the browser's actual range input (including its keyboard, touch and
-// accessibility behavior). Only the painted progress needs help in WebKit.
-export function bindRangePaint(body, listen, limit) {
-  const inputs = body.querySelectorAll('input[type=range]:not([list],[orient=vertical])')
-  if (!inputs.length || inputs.length > limit) return
-  // Read before writing. A vertical, custom-painted or separately tinted
-  // slider keeps its own track. Portal controls are mounted later.
-  const ranges = new Set(Array.from(inputs).filter(input => {
-    if (input.hasAttribute('data-mi-range')) return true // reattach to a settled document
-    const style = input.ownerDocument.defaultView.getComputedStyle(input)
-    return style.appearance === 'auto' && style.writingMode === 'horizontal-tb'
-      && style.accentColor === style.color
-  }))
-  if (!ranges.size) return
-  function bound(text, fallback) {
-    const n = Number(text)
-    return text.trim() && Number.isFinite(n) ? n : fallback
+
+// A group can pass through scale(0) while the handle has focus or pointer capture.
+// Recompute on the next event, when the mapping may be invertible again.
+function inverse(matrix) {
+  try { return matrix?.inverse() } catch (error) {
+    if (error.name !== 'InvalidStateError') throw error
+    return null
   }
-  function paint(input) {
-    const min = bound(input.min, 0)
-    const max = bound(input.max, 100)
-    const ratio = max > min ? (input.valueAsNumber - min) / (max - min) : 0
-    input.style.setProperty('--mi-range-ratio', String(Math.min(1, Math.max(0, ratio))))
-  }
-  for (const input of ranges) {
-    input.setAttribute('data-mi-range', '')
-    paint(input)
-  }
-  const repaint = () => ranges.forEach(paint)
-  const update = event => { if (ranges.has(event.target)) paint(event.target) }
-  listen(body, 'input', update)
-  listen(body, 'change', update)
-  // With a real pointer click even the microtask checkpoint can precede
-  // the native reset. Wait until the browser has restored the form.
-  listen(body, 'reset', () => setTimeout(repaint, 0))
-  return repaint
 }
 
 /** Use the point's own coordinate system, including transformed ancestor groups. */
@@ -98,14 +71,16 @@ export function draggableCircle(el, listen, update) {
   function move(x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return
     // Clamp in root user space, then convert back into the circle's local space.
-    const screen = svg.getScreenCTM()
+    const rootFromScreen = inverse(svg.getScreenCTM())
     const local = el.getScreenCTM()
-    if (!screen || !local) return
-    const matrix = screen.inverse().multiply(local)
+    if (!rootFromScreen || !local) return
+    const matrix = rootFromScreen.multiply(local)
+    const localFromRoot = inverse(matrix)
+    if (!localFromRoot) return
     const p = new DOMPoint(x, y).matrixTransform(matrix)
     p.x = Math.max(box.x, Math.min(box.x + box.width, p.x))
     p.y = Math.max(box.y, Math.min(box.y + box.height, p.y))
-    const next = p.matrixTransform(matrix.inverse())
+    const next = p.matrixTransform(localFromRoot)
     // Suppress floating-point noise from inverting the viewport at the viewBox edge.
     if (Number.isFinite(next.x) && Number.isFinite(next.y)) {
       update(name, [Number(next.x.toFixed(6)), Number(next.y.toFixed(6))])
@@ -124,9 +99,9 @@ export function draggableCircle(el, listen, update) {
     listen(el, 'pointermove', event => {
       if (held !== event.pointerId) return
       event.preventDefault()
-      const screen = el.getScreenCTM()
-      if (!screen) return
-      const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse())
+      const localFromScreen = inverse(el.getScreenCTM())
+      if (!localFromScreen) return
+      const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(localFromScreen)
       move(p.x, p.y)
     })
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {

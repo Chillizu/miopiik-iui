@@ -1446,7 +1446,18 @@
       return { ...element, props: { ...(element.props ?? {}), weight } }
     }
 
-    function IuiDiagram({ item, resolve, resolveText, visible, weight }) {
+    // Move the original subtree only inside its own sandbox. Its controls,
+    // bindings and SVG references stay live, with no parsing or cloning.
+    function DiagramArtwork({ element }) {
+      const slot = React.useRef(null)
+      React.useLayoutEffect(() => {
+        const target = slot.current
+        if (target?.ownerDocument === element.ownerDocument) target.replaceChildren(element)
+      }, [element])
+      return h('div', { ref: slot, className: 'miopiik-diagram-art' })
+    }
+
+    function IuiDiagram({ item, resolve, resolveText, visible, weight, artwork }) {
       const props = item.props ?? {}
       const str = (value) => (value === undefined || value === null ? '' : String(value))
       const read = (value) => str(resolveText === undefined ? resolve(value) : resolveText(value))
@@ -1487,6 +1498,7 @@
       const PILL = 44
       const ROW_GAP = 28
       const slots = lanes.map((lane) => (Array.isArray(lane.children) ? lane.children.filter((child) => child.type === 'node') : []))
+      const illustrated = slots.some(column => column.some(child => artwork?.has(child.id)))
       const nodeMeta = Object.create(null)
       lanes.forEach((lane, li) => {
         slots[li].forEach((node, si) => {
@@ -1510,6 +1522,7 @@
       const markerId = 'miopiik-arrow-' + React.useId().replace(/[^A-Za-z0-9_-]/gu, '')
       const [geo, setGeo] = React.useState(null)
       const geometryKey = JSON.stringify([
+        illustrated,
         lanes.map((lane) => [lane.props.label, lane.children.map(({ props: node }) => [node.id, node.label, node.note])]),
         liveEdges.map(({ props: edge }) => [edge.from, edge.to, edge.label, edge.kind]),
       ])
@@ -1517,7 +1530,13 @@
         const wrap = wrapRef.current
         const viewport = viewportRef.current
         const grid = gridRef.current
-        if (wrap === null || typeof wrap.querySelectorAll !== 'function') return
+        if (!wrap || !grid || typeof grid.querySelectorAll !== 'function') return
+        // Never mistake elements inside artwork (including another diagram)
+        // for this grid's own routing anchors.
+        const boxes = grid.querySelectorAll(illustrated
+          ? ':scope > .miopiik-diagram-stack > [data-iui-diagram-node]'
+          : ':scope > [data-iui-diagram-node]')
+        const headings = grid.querySelectorAll(':scope > .miopiik-diagram-lane > .miopiik-diagram-lane-title')
         let cancelled = false
         const quantize = (value) => Math.round(value * 2) / 2
         const measure = () => {
@@ -1526,7 +1545,7 @@
           if (wrapRect.width === 0 || wrapRect.height === 0 || grid === null) return
           const gridRect = grid.getBoundingClientRect()
           const anchors = Object.create(null)
-          for (const el of wrap.querySelectorAll('[data-iui-diagram-node]')) {
+          for (const el of boxes) {
             const id = el.getAttribute('data-iui-diagram-node')
             const rect = el.getBoundingClientRect()
             if (id === null) continue
@@ -1537,7 +1556,7 @@
               halfH: rect.height / 2,
             }
           }
-          const titles = [...wrap.querySelectorAll('.miopiik-diagram-lane-title')].map((el) => {
+          const titles = [...headings].map((el) => {
             const rect = el.getBoundingClientRect()
             return { left: rect.left - wrapRect.left, right: rect.right - wrapRect.left, top: rect.top - wrapRect.top, bottom: rect.bottom - wrapRect.top }
           })
@@ -1562,10 +1581,8 @@
         observer.observe(wrap)
         observer.observe(grid)
         if (viewport !== null) observer.observe(viewport)
-        for (const el of wrap.querySelectorAll('[data-iui-diagram-node], .miopiik-diagram-lane-title')) observer.observe(el)
-        if (typeof document !== 'undefined' && document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
-          document.fonts.ready.then(() => { if (!cancelled) measure() }).catch(() => {})
-        }
+        for (const el of [...boxes, ...headings]) observer.observe(el)
+        wrap.ownerDocument?.fonts?.ready.then(() => { if (!cancelled) measure() }).catch(() => {})
         return () => { cancelled = true; observer.disconnect() }
       }, [geometryKey])
       const currentGeo = geo !== null && geo.key === geometryKey ? geo : null
@@ -1575,29 +1592,36 @@
       const titleText = read(props.title)
       const sourceText = read(props.source)
       const weightStyle = weight !== undefined ? WEIGHT_STYLE[weight] : undefined
-      const laneNodes = lanes.flatMap((lane, li) => [
-        h('div', {
+      const laneNodes = lanes.flatMap((lane, li) => {
+        const gridColumn = String(li * 2 + 1)
+        const heading = h('div', {
           key: `lane-title-${li}`, 'data-iui-diagram-lane': String(li), className: 'miopiik-diagram-lane',
-          style: { gridColumn: String(li * 2 + 1), gridRow: '1', minWidth: 0 },
-        }, h('div', { className: 'miopiik-diagram-lane-title' }, String(lane.props?.label ?? ''))),
-        ...slots[li].map((child, si) => {
+          style: { gridColumn, gridRow: '1', minWidth: 0 },
+        }, h('div', { className: 'miopiik-diagram-lane-title' }, String(lane.props?.label ?? '')))
+        const nodes = slots[li].map((child, si) => {
           const cp = child.props ?? {}
+          const art = artwork?.get(child.id)
           const toneColor = (TONE_COLORS[cp.tone] ?? [null, C.text])[1]
           const nodeWeight = weightOf(cp)
           const nodeWeightStyle = nodeWeight === undefined ? undefined : WEIGHT_STYLE[nodeWeight]
           return h('div', {
             key: `lane-${li}-node-${si}`, 'data-iui-diagram-node': String(cp.id ?? ''), 'data-iui-weight': nodeWeightStyle === undefined ? undefined : nodeWeight,
-            className: 'miopiik-diagram-node',
+            className: art ? 'miopiik-diagram-node miopiik-illustrated' : 'miopiik-diagram-node',
             style: {
-              gridColumn: String(li * 2 + 1), gridRow: String(si + 2), minHeight: PILL,
-              borderStyle: cp.tone === 'accent' ? 'dashed' : 'solid', borderColor: cp.tone ? toneColor : C.border,
+              gridColumn, gridRow: String(si + 2), minHeight: PILL,
+              borderStyle: art ? undefined : cp.tone === 'accent' ? 'dashed' : 'solid', borderColor: cp.tone ? toneColor : C.border,
               color: cp.tone ? toneColor : C.text, ...(nodeWeightStyle ?? {}),
             },
           },
-            h('div', { className: 'miopiik-diagram-node-title' }, String(cp.label ?? '')),
+            art ? h(DiagramArtwork, { element: art }) : null,
+            !art || art.hasAttribute('label') ? h('div', { className: 'miopiik-diagram-node-title' }, String(cp.label ?? '')) : null,
             String(cp.note ?? '') !== '' ? h('div', { className: 'miopiik-diagram-node-note' }, String(cp.note)) : null)
-        }),
-      ])
+        })
+        if (!illustrated) return [heading, ...nodes]
+        return [heading, h('div', {
+          key: 'stack-' + li, className: 'miopiik-diagram-stack', style: { gridColumn, gridRow: '2' },
+        }, ...nodes)]
+      })
       return h(
         'div',
         { className: 'miopiik-enter', 'data-iui-diagram': String(lanes.length), 'data-iui-weight': weightStyle === undefined ? undefined : weight, style: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, ...(weightStyle ?? {}) } },
@@ -1626,7 +1650,7 @@
           ),
           h('div', {
             ref: gridRef,
-            style: { position: 'relative', zIndex: 2, display: 'grid', gridTemplateColumns, rowGap: ROW_GAP, minWidth: 0, alignItems: 'stretch' },
+            style: { position: 'relative', zIndex: 2, display: 'grid', gridTemplateColumns, rowGap: illustrated ? 10 : ROW_GAP, minWidth: 0, alignItems: 'stretch' },
           }, ...laneNodes),
           plan.bottomPad > 0 ? h('div', { key: 'bottom-pad', style: { height: plan.bottomPad } }) : null,
           ...(currentGeo?.labels ?? []).map((label) => h('div', {
@@ -1934,7 +1958,7 @@
     /** Both the legacy sheet and HTML component slots paint the same validated nodes. */
     function createNodeRenderer({
       scopedState, state, setState, ast, sampleKey, activePlayback, streaming, enter,
-      density, adaptive, openDetails, setOpenDetails,
+      density, adaptive, openDetails, setOpenDetails, artwork,
     }) {
       const scope = { state: scopedState, data: {} }
       const resolve = (value) => IUI_AST.resolveValue(value, scope)
@@ -2195,7 +2219,7 @@
           if (text === undefined) return renderIuiNotice(item.fallback, { key, 'data-iui-binding-unavailable': '1' })
           return h(IuiNativeBadge, { key, tone: props.tone, text: textOf(text) })
         }
-        if (item.type === 'diagram') return h(IuiDiagram, { key, item, resolve, resolveText, visible })
+        if (item.type === 'diagram') return h(IuiDiagram, { key, item, resolve, resolveText, visible, artwork })
         if (item.type === 'drawing') return h(IuiDrawing, { key, item, resolve, resolveDataset, scope, visible, updateState, streaming, adaptive })
         if (item.type === 'views') return h(IuiViews, {
           key, item, resolve, visible, updateState, streaming,
@@ -2698,12 +2722,17 @@
     function HtmlComponents({ data }) {
       const activePlayback = React.useRef(null)
       const { node } = createNodeRenderer({
-        scopedState: data.scopedState, setState: data.setState, sampleKey: data.revision,
+        scopedState: data.scopedState, setState: data.setState, sampleKey: data.revision, artwork: data.artwork,
         activePlayback, streaming: false, enter: false, density: 'inline', adaptive: true,
       })
-      return data.slots.map(({ el, item }, index) => createPortal(
-        h('div', { 'data-iui-output': 'html', 'data-iui-surface': 'flow' }, node(item, String(index))), el, String(index),
-      ))
+      return data.slots.map(({ el, item }, index) => {
+        // Reset chart/table UI, but keep original SVGs and focused controls
+        // connected while the bindings restore their values.
+        const key = item.type === 'diagram' ? String(index) : index + '-' + data.revision
+        return createPortal(
+          h('div', { 'data-iui-output': 'html', 'data-iui-surface': 'flow' }, node(item, key)), el, key,
+        )
+      })
     }
 
     function IuiHtmlFrame(props) {
@@ -2824,6 +2853,9 @@
         }
       }, [measure, doc, props.streaming])
       const frame = h('iframe', {
+        // A new settled document must not bind the previous srcdoc while
+        // navigation is pending. Its portal children still belong to React.
+        key: props.streaming ? 'streaming' : doc,
         ref: frameRef,
         'data-miopiik-html-doc': '1',
         sandbox: 'allow-same-origin',
@@ -2834,7 +2866,7 @@
         style: { ...props.frameStyle, boxSizing: 'border-box', height: props.initial },
       })
       if (typeof createPortal !== 'function') return frame
-      return h(React.Fragment, null, frame, components && h(HtmlComponents, { key: components.revision, data: components }))
+      return h(React.Fragment, null, frame, components && h(HtmlComponents, { data: components }))
     }
 
     /** ```html 沙箱文档（F-42）：HTML 经 iframe 渲染，扩展只在流式结束后绑定——JS 一行不执行（浏览器引擎级强制），

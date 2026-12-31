@@ -1,3 +1,4 @@
+import { legacyBundle } from './helpers/legacy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -79,7 +80,7 @@ test('绑定只接受 $state / $data，其余按字面量处理；segmented 的 
 })
 
 test('实验入口：默认关闭、localStorage 记忆、AST 校验器已内联进客户端', () => {
-  const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const client = legacyBundle
   assert.ok(client.includes('IUI_AST.validateAst'))
   assert.ok(client.includes('data-iui-output'))
   assert.ok(client.includes('aria-pressed'))
@@ -88,7 +89,7 @@ test('实验入口：默认关闭、localStorage 记忆、AST 校验器已内联
 test('防回归：客户端内联块里 return 的标识符在真源里都有定义（曾因 degradeToText 被删导致整插件不启动）', async () => {
   const { readFileSync } = await import('node:fs')
   const module = await import('../shared/iui-ast.js')
-  const client = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const client = legacyBundle
   const start = client.indexOf('const IUI_AST = (() => {')
   const stop = client.indexOf('const MIOPIIK_ML = (() => {')
   assert.ok(start > 0 && stop > start, '找不到内联的 IUI_AST 块')

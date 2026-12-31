@@ -1,3 +1,5 @@
+> 旧版 0.5.x 存档。0.6.0 请参阅[原生 JavaScript 与迁移指南](../tools/script-lab/README.md)。
+
 # IUI 标记与示例
 
 ## 句子里的标记
@@ -15,7 +17,7 @@
 | `mi-tag` | 默认是小圆角浅底标签。用 `shape="pill"` 显示胶囊，`shape="box"` 增加细描边。 |
 | `mark` | 默认浅黄底。文字可以换行。 |
 | `mi-number` | 保持原数值和单位，使用等宽数字与稍重字重。 |
-| `mi-icon` | `name` 选择 clock、check、alert、info、calendar、star、flag、pin、x、dot、arrow-right、spark、chart、layers、shield 或 inbox。装饰图标默认对辅助技术隐藏，图标独立传意时用 `label` 提供短说明。 |
+| `mi-icon` | `name` 选择 clock、check、alert、info、calendar、star、flag、pin、x、dot、arrow-right、spark、chart、layers、shield、inbox、milk、bean、drop、leaf、sun、moon 或 bolt。装饰图标默认对辅助技术隐藏，图标独立传意时用 `label` 提供短说明。 |
 | `mi-meter` | `value` 为 0 到 100 的百分数，最多两位小数。自带文字读数，相邻纯文本已写出同一百分比时仅显示进度条。 |
 
 都可用 `tone` 选 neutral、success、warn、danger、brand、blue、purple、pink、teal。标签、数字与高亮只包短纯文本。图标和进度条留空，写完整结束标签。正文中每个相邻文本段最多解析 80 个标记，单个标记限 160 个字符。跨行、跨 Markdown 元素、未知属性和未闭合的标记在回复完成后保留原文。讲解语法时用反引号包住源码。
@@ -37,6 +39,19 @@
 <button type="reset">恢复初值</button>
 ```
 
+### 可选布局
+
+在同一片段内可以混用原生排版、局部 CSS 和以下类。新加的类只影响明确标记的容器，间距可用 `gap` 覆盖。自绘 SVG 里的坐标由作者控制。
+
+| 容器类 | 直接子项的排布 |
+|---|---|
+| `.mi-stack` | 依次纵排 |
+| `.mi-wrap` | 横排，空间不足时整项换行 |
+| `.mi-grid` | 等宽自适应分栏，最小列宽由 `--mi-min` 设置，默认 160px，容器更窄时缩到一列 |
+| `.mi-flow` | 按文档顺序折行，在后续项前加箭头，换行时箭头跟随后项 |
+
+`.mi-flow` 的每项用一个 HTML 容器包住，推荐有序列表与列表项。连接符由子项的 `::before` 生成。用 `hidden` 或 `mi-if` 隐去的项会退出连接序列。任意 CSS 隐藏规则、自行写入的箭头和裸文本不参与识别。需要分支、回路或带标签的连线时可用 `mi-diagram`。
+
 ### 状态与图形
 
 - `range`、`number` 提供数值，`checkbox` 提供布尔值，`text`、`search` 提供文本。单选 `select` 或一组同名 `radio` 将数字选项转为数值，其他选项保留文本。`mi-slider` 可用 `name`、`label`、`min`、`max`、`step`、`value` 生成带标签的原生滑块。含扩展的片段中，`button type="reset"` 同时恢复局部初值。
@@ -52,6 +67,11 @@
 距离 <mi-value expr="round(hypot(at($state.point, 0) - 20, at($state.point, 1) - 50))"></mi-value>
 ```
 
+- SVG 的 `use` 可以绑定 `mi-x`、`mi-y`、`mi-width`、`mi-height`。在片段内给每个定义使用唯一的 `id`，再以 `href="#图形名"` 引用。渐变、遮罩、裁切和复用沿用原生 SVG 写法。
+- 在 `g` 或 `use` 上，IUI 在原有 SVG `transform` 后依次追加 `mi-translate`、`mi-rotate`、`mi-scale`。平移用 `[x,y]`，旋转用角度或 `[角度,cx,cy]`，缩放用倍数或 `[sx,sy]`。点坐标从右向左应用变换。需要其他顺序时可嵌套 `g`。避免用 CSS 的 `transform` 覆盖同一元素的属性。
+- 变换使用数值表达式，每项必须有限且绝对值不超过 1,000,000。无效时仅停用出错的那部分，保留原有静态变换和其余有效绑定。缩放到零时，内部拖动点会暂停响应指针和方向键，恢复缩放后可以继续移动。可试用[交互插画](examples/valley.html)。
+- `mi-opacity` 控制 SVG 透明度。`mi-draw` 控制 path、line、polyline、polygon、circle、ellipse、rect 的描边进度。先给图形设置 `stroke`，绑定期间由 IUI 设置 `pathLength`、`stroke-dasharray` 和 `stroke-dashoffset`。两种表达式都接受 0 到 1，越界时恢复作者的属性并记录诊断。
+
 ### 数据组件
 
 | 组件 | 写法 |
@@ -63,6 +83,26 @@
 普通点列写成 `[40,37.5,30]` 或 `[["第一周",40],["第二周",37.5],["第三周",30]]`。没有指定数值横轴或时间标记的单条折线也接受 `[["留存率",40,37.5,30]]`，横轴从 1 开始按顺序编号。需要真实横坐标时，显式给出每个点的 `[x,y]`。多条线共用横轴时写成 `[["甲",[[1,40],[2,30]]],["乙",[[1,35],[2,32]]]]`。每个坐标对只接受两个值。
 
 线性折线和区间可用 `cursor` 标记游标，或用 `scrub` 为用户可拖动的时间轴提供标签，`name` 和 `value` 提供游标状态与初值。`marks` 接受时间与标签二元组列表，`play` 为 0.5 至 60 秒的播放时长。柱图以零为基线。环图遇到负值或非正合计时会提示并保留数值。
+
+### 关系图里的插画
+
+`mi-node` 留空时显示原有文字框。放入图标、SVG、HTML 或控件时，节点按内容大小排版，IUI 负责列间连线。使用 `label` 在插画下方显示标题。自行排好标题时可以省去 `label`，IUI 从 `strong` 或节点文字提取图例名称。纯图形请提供 `label`。节点 id 由英文字母或下划线开头，只用英文、数字、下划线和连字符，长度不超过 32。
+
+```html
+<mi-diagram>
+  <mi-lane label="原料">
+    <mi-node id="a" label="牛奶"><mi-icon name="milk"></mi-icon></mi-node>
+    <mi-node id="b" label="浓缩"><mi-icon name="bean"></mi-icon></mi-node>
+  </mi-lane>
+  <mi-lane label="成品">
+    <mi-node id="c"><strong>拿铁</strong></mi-node>
+  </mi-lane>
+  <mi-edge from="a" to="c"></mi-edge>
+  <mi-edge from="b" to="c"></mi-edge>
+</mi-diagram>
+```
+
+[拿铁与美式](examples/coffee.html)共用杯型、裁切和高光，滑块同时改变两杯的液面与配方读数。[充电示意](examples/charge.html)用一个图标和两条数值绑定控制圆环和闪电。将各文件内容放入单个 `html` 围栏即可试用工作区版本。两份示例都由作者编写。用 [React DOM 浏览器回归](../tools/e2e-illustrated.mjs) 检查窄屏、连线、换色与复位。
 
 ### 生命周期与边界
 

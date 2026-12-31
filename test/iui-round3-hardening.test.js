@@ -1,3 +1,4 @@
+import { legacyBundle } from './helpers/legacy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -227,7 +228,7 @@ test('round3: derive 数量按“合法 derive”计入 64 上限（非法不占
 })
 
 test('round3: 生成 bundle 静态扫描——无 eval/Function/网络/脚本注入通道', () => {
-  const bundle = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const bundle = legacyBundle
   assert.equal(/\beval\s*\(/u.test(bundle), false, 'bundle 不应包含 eval 调用')
   assert.equal(bundle.includes('new Function('), false, 'bundle 不应包含 new Function')
   for (const needle of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'document.write', 'dangerouslySetInnerHTML', 'innerHTML =']) {

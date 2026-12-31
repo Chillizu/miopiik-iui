@@ -1,3 +1,5 @@
+import { iconIndex, lucideSpec, drawIcon } from './icons.js'
+export { drawIcon } from './icons.js'
 /** A small shared vocabulary. No HTML parser or model-provided attributes enter the chat DOM. */
 const CIRCLE = 'M8 1.7a6.3 6.3 0 1 0 0 12.6A6.3 6.3 0 1 0 8 1.7Z'
 const PATHS = {
@@ -17,8 +19,26 @@ const PATHS = {
   flag: 'M3 14V2q2-1 5 0t5 0v7q-2 1-5 0T3 9',
   pin: 'M13 6.4C13 10 8 14.5 8 14.5S3 10 3 6.4a5 5 0 1 1 10 0ZM8 4.7a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 1 0 0-3.4Z',
   x: 'm3.5 3.5 9 9m0-9-9 9',
+  drop: 'M8 1.4C6 4.6 3 7 3 10a5 5 0 0 0 10 0C13 7 10 4.6 8 1.4ZM5.7 10a2.4 2.4 0 0 0 1.5 2.1',
+  bean: 'M4 4C9-1 18 4 12 12S-2 10 4 4ZM12 3Q8 5 8 8T4 13',
+  milk: 'M3 6l3-3V1.5h5V3l2 3v8H3ZM3 6h10M6 3h5M9 14V6l2-3M5 9h2',
+  leaf: 'M3 12C-1 3 9 5 14 1.7c.4 9-4 13.6-11 10.3ZM1.6 14.4 10 7',
+  bolt: 'M9 1 2.7 9H7l-.5 6 6.8-8H9Z',
+  sun: 'M11.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1m8 8 1 1M3 13l1-1m8-8 1-1',
+  moon: 'M14 10A6.3 6.3 0 0 1 6 2a6.3 6.3 0 1 0 8 8Z',
 }
 
+export async function iconSpec(name) {
+  const spec = await lucideSpec(name)
+  if (spec) return spec
+  if (typeof name === 'string' && Object.hasOwn(PATHS, name)) return [16, [['path', { d: PATHS[name] }]]]
+}
+
+function mountIcon(el, name, label) {
+  iconSpec(name).then(spec => {
+    if (spec) drawIcon(el, spec, label)
+  })
+}
 const TONES = {
   neutral: 'var(--mi-ink)',
   success: 'var(--mi-success,var(--dsw-alias-state-success-primary,#22a566))',
@@ -41,7 +61,7 @@ function spec(name, attrs, text) {
   if (tone !== undefined && !Object.hasOwn(TONES, tone)) return
   if (name === 'mi-icon') {
     const label = attrs.label ?? attrs['aria-label']
-    if (!Object.hasOwn(PATHS, attrs.name) || (label && label.length > 48)) return
+    if ((iconIndex(attrs.name) === undefined && !Object.hasOwn(PATHS, attrs.name)) || (label && label.length > 48)) return
     return { kind: 'icon', name: attrs.name, label, tone, text }
   }
   if (name === 'mi-meter') {
@@ -91,18 +111,7 @@ function paint(el, mark, reading = false) {
   if (mark.shape) el.dataset.miShape = mark.shape
   if (mark.kind === 'tag' && mark.text.length > 12) el.dataset.miWrap = ''
   if (mark.kind === 'icon') {
-    const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    const path = doc.createElementNS(svg.namespaceURI, 'path')
-    svg.setAttribute('viewBox', '0 0 16 16')
-    path.setAttribute('d', PATHS[mark.name])
-    if (mark.name === 'dot') path.setAttribute('fill', 'currentColor')
-    svg.append(path)
-    if (mark.label) {
-      svg.setAttribute('role', 'img')
-      svg.setAttribute('aria-label', mark.label)
-    } else svg.setAttribute('aria-hidden', 'true')
-    // If the author wrapped the time in the icon, keep those words selectable and readable.
-    el.prepend(svg)
+    mountIcon(el, mark.name, mark.label)
   } else if (mark.kind === 'meter') {
     const rail = doc.createElement('span')
     rail.setAttribute('aria-hidden', 'true')
@@ -132,8 +141,12 @@ export function inlineFragment(doc, source, marks) {
 
 /** Enhance in place in srcdoc. Preserve local CSS and descendants (including mi-value). */
 export function mountFrameMarks(body) {
-  for (const el of body.querySelectorAll('mi-tag,mark,mi-icon,mi-meter,mi-number')) {
+  for (const el of body.querySelectorAll('mi-tag,mark,mi-icon,mi-meter,mi-number,i[data-lucide],span[data-lucide]')) {
     if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml' || el.closest('pre,code') || el.hasAttribute('data-mi-inline')) continue
+    if (el.matches('i[data-lucide],span[data-lucide]')) {
+      mountIcon(el, el.dataset.lucide, el.getAttribute('aria-label'))
+      continue
+    }
     const attrs = {}
     for (const key of ['tone', ...ATTRS[el.localName]]) {
       if (el.hasAttribute(key)) attrs[key] = el.getAttribute(key).replace(/^“([^”]+)”$|^‘([^’]+)’$/u, '$1$2')
@@ -192,6 +205,8 @@ ${hues}
   fill: none; stroke: currentColor;
   stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round;
 }
+:where([data-mi-inline=icon] > svg[viewBox="0 0 24 24"]) { stroke-width: 2 }
+:where(button [data-mi-inline=icon] > svg) { display:block; width:1.12em; height:1.12em; margin:0; pointer-events:none }
 :where([data-mi-inline=number],[data-mi-inline=meter]) {
   font-variant-numeric: tabular-nums;
   font-weight: 600;

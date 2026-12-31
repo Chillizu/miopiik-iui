@@ -723,6 +723,33 @@
 .miopiik-diagram-node-title { font-size: 12px; line-height: 1.4; }
 .miopiik-diagram-node-note { color: var(--iui-muted); font-size: 11px; line-height: 1.4; }
 
+.miopiik-diagram-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  min-inline-size: 0;
+  gap: 28px;
+}
+
+.miopiik-illustrated {
+  align-self: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  background: none;
+  text-align: center;
+}
+
+.miopiik-illustrated > .miopiik-diagram-node-title { font-weight: 600; }
+:where(.miopiik-diagram-art > mi-node) { display: block; min-width: 0; }
+:where(.miopiik-diagram-art > mi-node > svg) {
+  display: block;
+  margin-inline: auto;
+  max-width: 100%;
+}
+:where(.miopiik-diagram-art > mi-node > svg:not([height],[width])) { width: 96px; }
+:where(.miopiik-diagram-art > mi-node > mi-icon:only-child) { font-size: 32px; }
+
 .miopiik-diagram-edge-caption {
   color: var(--iui-muted);
   background: var(--iui-chart-surface);

@@ -1,0 +1,121 @@
+<title>穿过山谷</title>
+<style>
+  .ride {gap:16px; font-variant-numeric:tabular-nums; --mi-accent:light-dark(#ac4529,#ffae89)}
+  .ride svg {display:block;width:100%;border-radius:13px}
+  .ride .bar {justify-content:space-between;gap:6px 22px}
+  .ride input[type=range] {width:100%;margin:0}
+  .ride .readout {gap:5px 20px}
+  .ride .readout b {color:var(--mi-accent)}
+  .ride .hint {font-size:.87em;color:var(--mi-muted)}
+</style>
+<mi-calc name="t" expr="$state.progress / 100"></mi-calc>
+<mi-calc name="x" expr="85 + 730 * $state.t"></mi-calc>
+<mi-calc name="y" expr="112 + 236 * $state.t - 292 * $state.t ^ 2"></mi-calc>
+<mi-calc name="a" expr="atan((236 - 584 * $state.t)/730) * 180 / pi"></mi-calc>
+<section class="ride mi-stack">
+  <svg viewBox="0 0 900 428" role="img" aria-label="夕阳下的红色缆车沿弧形索道横穿山谷。轮组贴合索道，车厢保持竖直。">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1">
+        <stop stop-color="#88b4b5"/><stop offset=".44" stop-color="#f5c391"/><stop offset=".72" stop-color="#ffe1a3"/>
+      </linearGradient>
+      <linearGradient id="water" x2=".13" y2="1">
+        <stop stop-color="#ffd697"/><stop offset=".55" stop-color="#e0ae85"/><stop offset="1" stop-color="#759698"/>
+      </linearGradient>
+      <linearGradient id="glass" x2="0" y2="1">
+        <stop stop-color="#234150"/><stop offset=".97" stop-color="#638585"/>
+      </linearGradient>
+      <path id="tree" d="M-1 0v-10l-11 3 7-13-5 2 7-13-4 2 7-19 7 19-4-2 7 13-5-2 7 13-11-3V0Z"/>
+      <g id="grove">
+        <use href="#tree" x="-16" y="-4"/><use href="#tree" transform="translate(2 3) scale(1.38)"/>
+        <use href="#tree" transform="translate(16 5) scale(.76)"/><use href="#tree" x="27" y="11"/>
+      </g>
+      <g id="wheel" stroke="#183338">
+        <circle r="6" fill="#f1e1be" stroke-width="3"/><circle r="2" fill="#b25a40"/>
+      </g>
+      <path id="bird" d="M-9 0Q-4 -1 0 4Q4 -3 10 -4Q5 -4 0 1Q-6 -3 -9 0" fill="#45585a"/>
+    </defs>
+    <rect width="900" height="428" fill="url(#sky)"/>
+    <circle cx="238" cy="136" r="116" fill="#ffd59f" opacity=".28"/>
+    <circle cx="238" cy="136" r="81" fill="#ffe4ae" opacity=".47"/>
+    <circle cx="238" cy="136" r="60" fill="#fff2bb"/>
+    <g fill="#fff2d4" opacity=".61">
+      <path d="M0 73h155l-53-5-8-5-21-1-17-8-18 2-21 9L0 62Zm125 6h83l-13-4-38 2Z"/>
+      <path d="M505 69h235l-72-7-14-7-21 1-43-14-16 3-13 8-34 4-44 9Z"/>
+      <path d="M603 77h209l-53-4-49-2Zm-530 97h218l-80-4-17-7-61 5Z"/>
+    </g>
+    <g mi-translate="[310+170*$state.t,67-15*$state.t]" mi-scale="0.75+0.5*$state.t">
+      <use href="#bird"/><use href="#bird" transform="translate(27 -8) scale(.8)"/>
+      <use href="#bird" transform="translate(-23 11) scale(.56)"/>
+    </g>
+    <path fill="#cf9381" d="M0 157l106 62 77-18 53 17 87-48 40 9 41-26 77 45 41-17 42 5 75-50 79 54 48-17 83 30 51-13v149H0Z"/>
+    <path fill="#ffe1ae" d="M268 201l55-31 40 9-30 2-1-5-13 13-4-5Zm93-20 43-28 77 45-51-19-29-13-9 16-2-8Zm204 5 74-50 79 54-51-20-17-15 1 15-21-18-20 25-3-10Z"/>
+    <path fill="#987782" d="M0 114l142 88 71 28 77-20 89 14 145 57 94-87 61-11 77-52 38 13 71-46 35-6v241H0Z"/>
+    <path fill="#786678" d="M900 92l-35 6-70 46-38-13-74 50 65-15 3-18 19 11 39-3-15 20-83 53 118-30 71-57Z"/>
+    <path fill="#c78b79" d="M0 114l142 88 71 28 77-20 89 14-50-2-41 10-78 19-55-29-39 1Z"/>
+    <path fill="#7b7279" d="M133 276l138-22 35-11 89 10 78 19 29-13 67-24 66-3 95-44 75 114H120Z"/>
+    <path fill="#665d6e" d="M0 189l67 6 95 47 80 22 53 5 119 32H0Zm900-47-79 32-106 58-72 12-135 57h392Z"/>
+    <path fill="url(#water)" d="M0 295h900v133H0z"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M276 298h216m-138 7h-76m30 12h71m-46 14h113m-124 13h45m-87 16h116m-27 16h-75" stroke="#ffe8b0" stroke-width="3"/>
+      <path d="M416 310h174m-70 16h80m-206 14h113m-27 18h85m-217 13h111m-21 8h128m-93 20h-27" stroke="#f7c990" stroke-width="2"/>
+    </g>
+    <g fill="#465a66">
+      <path d="M0 207Q101 228 141 257T254 291L390 311 0 333Zm900-13-126 40-112 46-66 14-103 8h407Z"/>
+      <use href="#grove" transform="translate(155 278) scale(.74)"/><use href="#grove" transform="translate(202 290) scale(.48)"/>
+      <use href="#grove" transform="translate(660 286) scale(.45)"/><use href="#grove" transform="translate(719 266) scale(.8)"/>
+    </g>
+    <g fill="#2a4850">
+      <path d="M0 237Q114 273 182 314L350 350H0Zm900-19-110 14-59 44-74 31-106 23h349Z"/>
+      <use href="#grove" transform="translate(101 286) scale(1.36)"/><use href="#grove" transform="translate(163 319) scale(1.04)"/>
+      <use href="#grove" transform="translate(234 339) scale(.61)"/><use href="#grove" transform="translate(757 295) scale(1.48)"/>
+      <use href="#grove" transform="translate(650 321) scale(.62)"/>
+    </g>
+    <path d="M474 349h25l-5 5h-13z" fill="#354953"/>
+    <path d="M486 346v-19l-10 19z" fill="#ffefbf"/><path d="M489 346v-13l7 13z" fill="#fff5cf"/>
+    <g fill="#19373e">
+      <path d="M0 294l127 35 104 45 65 17 145 37H0Zm900-58-87 34-67 53-73 30-104 16-70 35-95 24h496Z"/>
+      <use href="#grove" transform="translate(7 349) scale(2.23)"/><use href="#grove" transform="translate(124 381) scale(1.63)"/>
+      <use href="#grove" transform="translate(219 397) scale(1.1)"/><use href="#grove" transform="translate(290 420) scale(.84)"/>
+      <use href="#grove" transform="translate(826 338) scale(2.08)"/><use href="#grove" transform="translate(725 359) scale(1.57)"/>
+      <use href="#grove" transform="translate(610 403) scale(1.22)"/><use href="#grove" transform="translate(536 416) scale(.74)"/>
+    </g>
+    <g fill="#102c32">
+      <path d="M0 339q172 26 285 89H0Zm900-22-106 25-138 60-93 26h337Z"/>
+      <use href="#grove" transform="translate(58 438) scale(2.72)"/><use href="#grove" transform="translate(873 412) scale(3.08)"/>
+      <use href="#grove" transform="translate(748 446) scale(1.84)"/>
+    </g>
+    <path d="M-2 83.87 85 112Q450 230 815 56L902 14.53" fill="none" stroke="#183338" stroke-width="3"/>
+    <g mi-translate="[$state.x, $state.y]">
+      <g mi-rotate="$state.a" fill="#183338">
+        <path d="M-25-6H25V2L5 9H-5L-25 2Z"/>
+        <use href="#wheel" x="-19" y="-6"/><use href="#wheel" x="19" y="-6"/>
+        <g mi-if="$state.show">
+          <path d="M-64 -24H64" stroke="#183338" stroke-width="4"/>
+          <path d="M-64 -24H64" stroke="#ffedb2" stroke-width="2" stroke-dasharray="5 4"/>
+        </g>
+      </g>
+      <path d="M0 0V32M-31 33H31" fill="none" stroke="#193238" stroke-width="7"/>
+      <circle r="4" fill="#ffca79"/>
+      <path d="M-44 33H44Q54 33 56 46L59 86Q59 113 36 114H-36Q-59 113-59 86L-56 46Q-54 33-44 33" fill="#7a312c" stroke="#232f35" stroke-width="3"/>
+      <path d="M-44 34H36Q48 34 49 46L52 86Q52 106 34 108H-41Q-57 105-57 87L-54 47Q-52 34-44 34" fill="#ed5d35"/>
+      <path d="M-56 83H52V90H-56Z" fill="#ffe0a1"/>
+      <path d="M-49 76L-47 49Q-47 45-42 45H-23V76ZM-18 45H18V76H-18ZM24 45H40Q44 45 44 49L46 76H24Z" fill="url(#glass)" stroke="#5d342c" stroke-width="2"/>
+      <path d="M-46 72l14-25h5l-15 27zm30-6L-5 47H5l-16 27h-5Zm42-4 9-15h6L26 73Z" fill="#ffe7b2" opacity=".27"/>
+      <path d="M-43 38H37" stroke="#ffb074" stroke-width="3" stroke-linecap="round"/>
+      <path d="M-17 94h28" stroke="#9e3926" stroke-width="3"/>
+      <circle cx="-43" cy="97" r="3" fill="#ffde91"/><circle cx="38" cy="97" r="3" fill="#ffde91"/>
+    </g>
+  </svg>
+  <div class="mi-wrap bar">
+    <label for="trip">水平行程　<strong><mi-value expr="$state.progress"></mi-value>%</strong></label>
+    <div class="mi-wrap readout">
+      <span>坡角　<b><mi-value expr="round(-$state.a,1)"></mi-value>°</b></span>
+      <span class="hint">向右上行为正</span>
+    </div>
+  </div>
+  <input type="range" id="trip" name="progress" value="56" min="0" max="100" step="1">
+  <div class="mi-wrap bar">
+    <label><input name="show" type="checkbox"> 标出轮组方向</label>
+    <button type="reset">回到初始位置</button>
+  </div>
+</section>

@@ -188,7 +188,7 @@ function IuiEncouragementSetting({ formSource }) {
   )
 }
 
-function IuiPluginPage({ formSource }) {
+function IuiPluginPage({ formSource, extraSetting }) {
   const [enabled, setEnabled] = React.useState(iuiIsEnabled)
   const [error, setError] = React.useState('')
 
@@ -207,14 +207,15 @@ function IuiPluginPage({ formSource }) {
   return h(
     'div',
     { 'data-iui-plugin-settings': '1', style: IUI_PAGE.root },
-    h('p', { style: IUI_PAGE.hint }, '在聊天中显示行内标签、高亮、图标、HTML 和可交互的图表、表格和图形。计算和拖动只改变当前片段。旧版 IUI 仍可查看，脚本始终禁用。'),
+    h('p', { style: IUI_PAGE.hint }, extraSetting ? 'HTML 中的脚本需确认运行。运行交互片段后，操作记录和页面反馈可能随消息发送，请勿输入敏感信息。' : '在聊天中显示行内标签、高亮、图标、HTML 和可交互的图表、表格和图形。计算和拖动只改变当前片段。旧版 IUI 仍可查看，脚本始终禁用。'),
     h(
       'div',
       { style: IUI_PAGE.switchRow },
       h('span', { style: IUI_PAGE.switchLabel }, IUI_RENDER_LABEL),
-      h('span', { 'data-iui-settings-status': enabled ? 'enabled' : 'disabled', style: IUI_PAGE.hint }, enabled ? '已开启 · 仅作用于当前浏览器' : '已关闭 · iui 和 html 围栏按代码块显示'),
+      h('span', { 'data-iui-settings-status': enabled ? 'enabled' : 'disabled', style: IUI_PAGE.hint }, enabled ? '已开启 · 仅作用于当前浏览器' : '已关闭 · 围栏按代码块显示'),
       h(IuiToggle, { enabled, onToggle: toggle }),
     ),
+    extraSetting ? h(extraSetting) : null,
     error ? h('p', { role: 'alert', style: { margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' } }, error) : null,
     formSource === null ? null : h(IuiPromptToggle, {
       formSource, field: 'enhancedVisuals', label: IUI_ENHANCED_LABEL, attribute: 'data-iui-enhanced-prompt',
@@ -261,12 +262,12 @@ function iuiPromptFormSource(ctx) {
   }
 }
 
-function registerIuiSettings(ctx) {
+function registerIuiSettings(ctx, extraSetting) {
   if (!ctx.slots || typeof ctx.slots.inject !== 'function') return
   const formSource = iuiPromptFormSource(ctx)
   // 唯一入口：插件页承载全部可调项与状态；不再注册设置页页签。
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config',
     key: IUI_PLUGIN_ENTRY,
-  }, () => h(IuiPluginPage, { formSource })))
+  }, () => h(IuiPluginPage, { formSource, extraSetting })))
 }

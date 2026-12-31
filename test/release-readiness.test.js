@@ -31,9 +31,9 @@ test('发布检查：单包可独立打包，tarball 覆盖全部运行时依赖
   assert.equal(report.package.version, manifest.version)
   assert.deepEqual(report.package.contents, [
     'LICENSE', 'README.md', 'README.zh-CN.md', 'client.js', 'cordis.patch.yml',
-    'examples.js', 'icon.svg', 'index.js', 'locale/en.json', 'locale/zh.json', 'package.json',
+    'icon.svg', 'index.js', 'locale/en.json', 'locale/zh.json', 'package.json', 'pre-step.mjs', 'presentation.js', 'prompt.mjs',
   ])
-  assert.equal(report.package.runtimeDependencies, 3)
+  assert.equal(report.package.runtimeDependencies, 5)
   assert.ok(report.package.unpackedBytes < 640 * 1024, '解包体积异常')
   assert.equal(report.package.problems.length, 0)
 })

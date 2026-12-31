@@ -1,102 +1,77 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Config, IUI_CHARTER, IUI_PROMPT_EXAMPLES, IUI_STYLE_HINT, IUI_SYNTAX_REFERENCE, IUI_VISUAL_GUIDANCE, apply, iuiCharter } from '../index.js'
+import { Config, IUI_PRINCIPLES, IUI_BASICS, IUI_CHARTER, IUI_PROMPT_EXAMPLES, IUI_STYLE_HINT, IUI_SYNTAX_REFERENCE, IUI_VISUAL_GUIDANCE, apply, iuiCharter } from '../legacy-index.js'
 import { parseMiopiikMl } from '../shared/miopiik-ml.js'
 import { LIMITS, REGISTRY, validateAst } from '../shared/iui-ast.js'
+import { framePresetCss } from '../shared/frame-theme.js'
 import { fencedBlocks, iuiBlocks } from './helpers/fences.js'
 
-const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../legacy-index.js', import.meta.url), 'utf8')
 
 /** 常驻提示的体量预算：只放规则与最低语法，不让默认请求被语法书占满。 */
-const CHARTER_BUDGET = 1600
+const CHARTER_BUDGET = 900
 const TOTAL_BUDGET = 2800
 
 
-test('常驻章程只留可操作规则与最低语法：无完整示例、体量受预算约束', () => {
-  assert.ok(IUI_CHARTER.length > 0)
-  assert.ok(IUI_CHARTER.length <= CHARTER_BUDGET, `常驻章程 ${IUI_CHARTER.length} 字符，超过预算 ${CHARTER_BUDGET}`)
-  assert.ok(IUI_CHARTER.length + IUI_VISUAL_GUIDANCE.length + IUI_SYNTAX_REFERENCE.length <= TOTAL_BUDGET, '常驻与按需提示合计超过预算')
-  assert.equal(IUI_CHARTER.includes('\u0060\u0060\u0060'), false, '常驻章程不得携带完整代码围栏')
-  assert.equal(iuiBlocks(IUI_CHARTER).length, 0, '常驻章程不得携带完整示例')
-  assert.doesNotMatch(IUI_CHARTER, /\n##/u, '常驻章程不写小节标题')
-  // 判断权留给模型，不把"优先普通 Markdown"写成硬性默认。
-  assert.match(IUI_CHARTER, /由你按内容判断/u)
-  assert.doesNotMatch(IUI_CHARTER, /优先普通 Markdown/u)
-  assert.match(IUI_CHARTER, /无需查源码/u)
-  assert.match(IUI_CHARTER, /用户明确只要纯文字时遵从/u)
-  assert.match(IUI_CHARTER, /禁止脚本、事件属性、联网、跳转和提交/u)
-})
-
-test('各档允许文字、行内标记和图文穿插，阅读引导不指定组件或题型', () => {
-  for (const level of ['restrained', 'balanced', 'eager']) {
-    const [guidance, syntax] = iuiCharter(level).split(IUI_STYLE_HINT)
-    assert.match(guidance, /由你按内容判断/u)
-    assert.match(guidance, /行内标记.*独立图文.*穿插/u)
-    assert.match(guidance, /保持文字/u)
-    assert.doesNotMatch(guidance, /mi-[a-z]|状态、进度或关键数字|闲聊、简答和代写|比较、过程、空间|一句话或短段足以答完/u)
-    assert.match(syntax, /mi-tag.*mi-number.*mi-icon.*mi-meter/u)
-    assert.match(syntax, /mi-slider、mi-value.*仅在 Markdown 的 html 围栏内生效/u)
-    assert.match(syntax, /控件与读数放在同一 html 围栏/u)
-  }
-})
-
-test('常驻章程和按需参考共同描述一种 HTML 写法，旧标签不再进入模型上下文', () => {
-  assert.match(IUI_CHARTER, /Markdown 的 html 围栏/u)
-  assert.match(IUI_CHARTER, /结束标签/u)
-  for (const text of [IUI_CHARTER, IUI_VISUAL_GUIDANCE, IUI_SYNTAX_REFERENCE]) {
-    assert.doesNotMatch(text, /miopiik-ml|iui 围栏|根元素为 ui|改用 iui|fallback 必填|bind=|mi-(row|card|column)/u)
-  }
-})
-
-test('常驻提示鼓励主动呈现有用的关系，并要求核对事实和交互边界', () => {
-  assert.match(IUI_CHARTER, /无需用户点名 IUI/u)
-  assert.match(IUI_CHARTER, /多个方案.*权衡/u)
-  assert.match(IUI_CHARTER, /条件分支/u)
-  assert.match(IUI_CHARTER, /保持文字/u)
-  assert.match(IUI_CHARTER, /不复述组件里的内容/u)
-  assert.doesNotMatch(IUI_CHARTER, /一句话能说清/u)
-  assert.match(IUI_CHARTER, /默认值.*对照值.*边界值/u)
-  assert.match(IUI_CHARTER, /正文、图、读数和文字回退用同一组结果/u)
-  assert.doesNotMatch(IUI_CHARTER, /依赖用 diagram|逐格核对用 table|过程用 steps/u)
-  assert.match(IUI_CHARTER, /前一轮的排版没有约束力/u)
-  assert.match(IUI_CHARTER, /type=reset 恢复本片初值/u)
-  assert.match(IUI_CHARTER, /circle .*mi-drag/u)
-})
-
-test('原生排版和 SVG 只需要少量联动语法，不受历史 drawing 调色板限制', () => {
-  for (const token of ['input', 'select', 'checkbox', 'name', 'mi-slider', 'mi-calc', 'mi-value', 'mi-if',
-    '$state.', 'mi-drag', 'mi-rx', 'mi-r', 'mi-y', 'mi-height', 'mi-cx', 'mi-x2', 'viewBox']) {
-    assert.ok(IUI_CHARTER.includes(token), token)
-  }
-  assert.doesNotMatch(IUI_CHARTER, /不写十六进制|fill\/stroke 只用|label 的 text|drawing 写/u)
-  assert.match(IUI_CHARTER, /局部 CSS 与内联 SVG/u)
-})
-
-test('各档共用简短审美引导，构图由内容决定', () => {
+test('常驻只组合表达原则与基本写法，各档共用一份能力说明', () => {
+  assert.equal(IUI_CHARTER, IUI_PRINCIPLES + '\n' + IUI_BASICS)
   for (const level of ['restrained', 'balanced', 'eager']) {
     const prompt = iuiCharter(level)
+    assert.ok(prompt.endsWith(IUI_CHARTER))
     assert.equal(prompt.split(IUI_STYLE_HINT).length, 2)
-    assert.match(prompt, /动手之前.*操作后/u)
-    assert.match(prompt, /不限块数/u)
-    assert.ok(prompt.length <= CHARTER_BUDGET)
+    const full = prompt + '\n' + IUI_VISUAL_GUIDANCE
+    assert.ok(full.length <= CHARTER_BUDGET, `${level} 常驻及增强视觉超过预算`)
+    assert.ok(full.length + IUI_SYNTAX_REFERENCE.length <= TOTAL_BUDGET, `${level} 加按需参考超过预算`)
+    const guidance = prompt.slice(0, -IUI_BASICS.length) + IUI_VISUAL_GUIDANCE
+    assert.doesNotMatch(guidance, /mi-[a-z]|HTML|SVG|例如|比如|举例|示例|题型|推理强度|思考模式|token|模板|卡片|表格|分栏|grid|button/iu)
   }
-  assert.match(IUI_STYLE_HINT, /DSH.*内容本身的关系决定构图/u)
-  assert.match(IUI_VISUAL_GUIDANCE, /读者.*互动/u)
-  for (const hint of [IUI_STYLE_HINT, IUI_VISUAL_GUIDANCE]) {
-    assert.ok(hint.length <= 150)
-    assert.match(hint, /？/u)
-    assert.doesNotMatch(hint, /[<>#0-9]|必须|禁止|规定|例如|示例|模板|卡片|表格|分栏|grid|button/iu)
+  assert.doesNotMatch(IUI_CHARTER, /`{3}|\n##|优先普通 Markdown/u)
+  assert.equal(iuiBlocks(IUI_CHARTER).length, 0)
+})
+
+test('保留自主选择、创作意图和任务边界，鼓励读者独立判断', () => {
+  assert.match(IUI_PRINCIPLES, /只影响回答的呈现.*分析、执行和验证照常进行/u)
+  assert.match(IUI_PRINCIPLES, /由你按内容判断.*遵从用户的形式要求/u)
+  assert.match(IUI_PRINCIPLES, /只用文字.*拼合.*自己核对/u)
+  assert.match(IUI_PRINCIPLES, /重复只在.*定位或比较/u)
+  assert.match(IUI_PRINCIPLES, /依据和适用条件无需操作/u)
+  assert.match(IUI_PRINCIPLES, /实测、推断、示意和未知/u)
+  assert.match(IUI_STYLE_HINT, /创作意图.*自绘.*混用/u)
+  assert.match(IUI_VISUAL_GUIDANCE, /参照.*营造氛围/u)
+  assert.match(IUI_BASICS, /仅为渲染无需查源码/u)
+  assert.match(IUI_BASICS, /交互只影响当前片段，不代表用户授权/u)
+  assert.match(IUI_BASICS, /围栏内禁止脚本、事件属性、联网、跳转和提交/u)
+})
+
+test('原生图文和基础交互无需参考，布局类能在预设样式里找到', () => {
+  assert.match(IUI_BASICS, /html 围栏.*HTML、局部 CSS 和内联 SVG.*源码用 text 围栏/u)
+  assert.match(IUI_BASICS, /同一围栏内 input、select.*name.*初值.*范围/u)
+  assert.match(IUI_BASICS, /联动内容共享状态.*初值与边界/u)
+  assert.match(IUI_BASICS, /结束标签/u)
+  assert.match(IUI_BASICS, /仅缺扩展语法时查 miopiik-iui-syntax/u)
+  for (const key of ['$state.', 'mi-calc', 'expr', 'mi-value', 'mi-if', 'mi-diagram', 'mi-chart', 'mi-table']) {
+    assert.ok(IUI_BASICS.includes(key), key)
+  }
+  const css = framePresetCss()
+  for (const token of ['.mi-grid', '.mi-stack', '.mi-wrap', '.mi-flow', '--mi-bg', '--mi-text', '--mi-muted', '--mi-border', '--mi-accent']) {
+    assert.ok(IUI_BASICS.includes(token) && css.includes(token), token)
   }
 })
 
-test('表格、图表、关系图的高级参考与实际的组件和预算相符', () => {
+test('细节迁往同一按需参考，旧文档语法和脚本不回流', () => {
+  for (const text of [IUI_CHARTER, IUI_SYNTAX_REFERENCE, IUI_VISUAL_GUIDANCE]) {
+    assert.doesNotMatch(text, /miopiik-ml|iui 围栏|根元素为 ui|fallback 必填|bind=|mi-(row|card|column)|<script|WebSocket|实时刷新|自动刷新|拉取数据|iui-js|允许脚本/u)
+  }
+  for (const token of ['.mi-primary', '--mi-on-accent', '--mi-min', 'checkbox', 'radio', 'mi-slider', 'type=reset',
+    'viewBox', 'mi-drag', 'mi-rx', 'mi-r', 'mi-y', 'mi-height', 'mi-cx', 'mi-x2', 'mi-draw', 'mi-opacity',
+    'mi-translate', 'mi-rotate', 'mi-scale', 'bar/line/donut/interval', 'x-scale', 'columns', 'rows']) {
+    assert.ok(IUI_SYNTAX_REFERENCE.includes(token), token)
+    assert.ok(!IUI_CHARTER.includes(token), token)
+  }
+  assert.match(IUI_SYNTAX_REFERENCE, /mi-node.*strong.*mi-edge/u)
   for (const name of ['table', 'chart', 'diagram', 'lane', 'node', 'edge']) {
     assert.ok(Object.hasOwn(REGISTRY, name) && IUI_SYNTAX_REFERENCE.includes('mi-' + name), name)
-  }
-  for (const text of [IUI_CHARTER, IUI_SYNTAX_REFERENCE]) {
-    assert.match(text, /kind 取 bar\/line\/donut\/interval/u)
-    assert.doesNotMatch(text, /<script|WebSocket|实时刷新|自动刷新|拉取数据/u)
   }
   for (const n of [LIMITS.nodes, LIMITS.derive, LIMITS.series, LIMITS.diagramNodes]) {
     assert.ok(IUI_SYNTAX_REFERENCE.includes(String(n)))
@@ -115,6 +90,9 @@ test('增强视觉只追加构思提示，独立的语法技能和两段提示�
   assert.equal(skills.length, 1)
   assert.equal(skills[0].name, 'miopiik-iui-syntax')
   assert.equal(skills[0].content, IUI_SYNTAX_REFERENCE)
+  assert.match(skills[0].description, /controls.*SVG bindings.*charts/u)
+  assert.match(skills[0].whenToUse, /missing extension syntax.*native HTML, CSS, SVG/u)
+  assert.doesNotMatch(skills[0].whenToUse, /dragging/u)
   assert.doesNotMatch(skills[0].description + skills[0].whenToUse, /miopiik-ml|declarative iui/u)
   assert.equal(sections.length, 2)
   assert.equal(sections[0].text(), IUI_CHARTER)
@@ -148,8 +126,7 @@ test('鼓励程度默认平衡，可保存并即时改变常驻章程', () => {
   assert.equal(iuiCharter('balanced'), IUI_CHARTER, '默认档不应改变现有常驻章程')
   assert.match(iuiCharter('restrained'), /克制使用 IUI/u)
   assert.doesNotMatch(iuiCharter('restrained'), /积极使用 IUI/u)
-  assert.match(iuiCharter('eager'), /积极寻找适合 IUI 的表达机会/u)
-  assert.match(iuiCharter('eager'), /不要为了提高出块率、组件数量或形式多样性而添加没有信息增益的界面/u)
+  assert.match(iuiCharter('eager'), /主动寻找.*更清楚/u)
   assert.equal(iuiCharter('unknown'), IUI_CHARTER, '未知档位退回默认章程')
 
   const sections = []
@@ -160,7 +137,7 @@ test('鼓励程度默认平衡，可保存并即时改变常驻章程', () => {
   } }, config)
   assert.equal(sections[0].text(), iuiCharter('restrained'))
   config.encouragement[write]('eager')
-  assert.match(sections[0].text(), /积极寻找适合 IUI 的表达机会/u)
+  assert.equal(sections[0].text(), iuiCharter('eager'))
   config.encouragement[write]('balanced')
   assert.equal(sections[0].text(), IUI_CHARTER)
 })
@@ -190,8 +167,7 @@ test('长示例独立成模块，全部可解析、零降级，且不回流到�
 })
 
 test('界面属于最终回答的正文，不要求模型输出思考过程或格式说明', () => {
-  assert.match(IUI_CHARTER, /Markdown 文字和嵌入图形共用一条阅读流/u)
-  assert.match(IUI_CHARTER, /无需介绍格式/u)
+  assert.match(IUI_CHARTER, /混用文字、图形与交互/u)
   // 思考折叠由宿主负责；章程不应要求模型自己写思考块或格式说明。
   for (const forbidden of ['<think', '<thinking', '思考过程', '思维链', 'reasoning', '输出说明']) {
     assert.equal(IUI_CHARTER.includes(forbidden), false, `章程不应要求模型输出 ${forbidden}`)
@@ -211,12 +187,4 @@ test('旧 htmlFirst 配置可读，任何值都不会恢复另一套模型写法
     assert.equal(iuiCharter('balanced', htmlFirst), IUI_CHARTER)
     assert.ok(!Object.hasOwn(config, 'htmlFirst'))
   }
-})
-
-test('基础交互走短路径，作品可自定风格，脚本试验不进入日常提示', () => {
-  for (const text of ['不调用技能', 'miopiik-iui-syntax', 'DSH 已提供', '.mi-primary', '--mi-on-accent', '作品本身可以有自己的个性', '跟随用户的字号和主题', '320px', '深浅色']) {
-    assert.ok(IUI_CHARTER.includes(text), text)
-  }
-  assert.doesNotMatch(IUI_CHARTER + IUI_VISUAL_GUIDANCE, /iui-js|允许脚本/u)
-  assert.ok(IUI_CHARTER.length < CHARTER_BUDGET)
 })

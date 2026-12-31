@@ -1,0 +1,157 @@
+<style>
+  main {
+    --in: light-dark(#b7540b, #ffb461);
+    --out: light-dark(#067978, #5cded0);
+    max-width: 840px;
+    margin: auto;
+    padding: 12px;
+  }
+  header, footer, .scale, .readings, .readings div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  header, footer { justify-content: space-between; flex-wrap: wrap }
+  h3 { margin: 0 }
+  small, .scale { color: var(--mi-muted); font: var(--mi-type-small) }
+  figure {
+    background: var(--mi-surface1);
+    border-radius: var(--mi-r-lg);
+    margin: 12px 0 4px;
+    padding: 14px 0 0;
+  }
+  .readings { justify-content: center; gap: clamp(12px, 4vw, 32px) }
+  .readings div { font-size: 13px; gap: 6px }
+  output { font: 600 22px/1.3 var(--mi-font); font-variant-numeric: tabular-nums }
+  .in { color: var(--in) }
+  .out { color: var(--out) }
+  svg { display: block; width: 100%; height: clamp(200px, 54vw, 260px); user-select: none }
+  text { fill: var(--mi-muted, currentColor); text-anchor: middle; font-size: 12px }
+  #source { cursor: grab; touch-action: none }
+  #source:active { cursor: grabbing }
+  #angle { flex: 1; margin: 0; height: 40px; accent-color: var(--in) }
+  footer label { display: flex; align-items: center; min-height: 36px; margin-right: auto }
+  @media (max-width: 380px) {
+    footer { gap: 6px }
+    footer button { padding-inline: 10px }
+  }
+</style>
+<main lang="zh-CN">
+  <header>
+    <div><h3>光的反射</h3><small>拖动光源或滑块，观察两角的变化</small></div>
+    <button id="reset">复位</button>
+  </header>
+  <figure>
+    <div class="readings">
+      <div class="in"><label for="angle">入射角</label><output aria-label="入射角" id="incidence" for="angle"></output></div>
+      <span>=</span>
+      <div class="out"><output id="reflection" for="angle"></output><label for="reflection">反射角</label></div>
+    </div>
+    <svg role="img" aria-label="光线射向水平镜面，沿法线另一侧等角反射">
+      <defs>
+        <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse">
+          <path d="M0 8 8 0" stroke="var(--mi-border-strong)"/>
+        </pattern>
+      </defs>
+      <g id="pivot">
+        <g id="construction">
+          <path id="ticks" stroke="var(--mi-muted, currentColor)" opacity=".5"/>
+          <path id="normal" stroke="var(--mi-muted, currentColor)" stroke-dasharray="4 4"/>
+          <text id="normalLabel">法线</text>
+          <path id="leftArc" class="in" stroke="currentColor" fill="currentColor" fill-opacity=".12"/>
+          <path id="rightArc" class="out" stroke="currentColor" fill="currentColor" fill-opacity=".12"/>
+        </g>
+        <path id="mirror" fill="url(#hatch)"/>
+        <path id="surface" stroke="currentColor" stroke-width="1.5"/>
+        <text y="26">镜面</text>
+        <path id="incoming" stroke="var(--in)" stroke-width="2.5"/>
+        <path id="reflected" stroke="var(--out)" stroke-width="2.5"/>
+        <path id="inArrow" d="M0 7 -6 -6 6 -6Z" fill="var(--in)"/>
+        <path id="outArrow" d="M0 -7 -6 6 6 6Z" fill="var(--out)"/>
+        <circle r="3.5" fill="currentColor"/>
+      </g>
+      <circle id="source" r="9" fill="var(--in)" stroke="var(--in)" stroke-width="22" stroke-opacity=".15"/>
+    </svg>
+  </figure>
+  <div class="scale">0° <input id="angle" type="range" min="0" max="80" value="38"> 80°</div>
+  <footer>
+    <label><input type="checkbox" id="guides" checked>辅助线</label>
+    <button id="copy">复制读数</button>
+    <button id="ask" class="mi-primary">提问</button>
+  </footer>
+</main>
+<script>
+  const byId = id => document.getElementById(id)
+  const svg = document.querySelector('svg')
+  const angle = byId('angle'), guides = byId('guides'), source = byId('source')
+  const rad = Math.PI / 180
+  let cx, cy, radius
+
+  function draw() {
+    const a = angle.valueAsNumber
+    const x = radius * Math.sin(a * rad), y = -radius * Math.cos(a * rad)
+    byId('incidence').value = byId('reflection').value = a + '°'
+    angle.setAttribute('aria-valuetext', a + ' 度')
+    byId('construction').style.display = guides.checked ? '' : 'none'
+    source.setAttribute('cx', cx - x)
+    source.setAttribute('cy', cy + y)
+    byId('incoming').setAttribute('d', `M${-x} ${y} L0 0`)
+    byId('reflected').setAttribute('d', `M0 0 L${x} ${y}`)
+    byId('reflected').setAttribute('stroke-dasharray', a === 0 ? '6 6' : 'none')
+    byId('inArrow').setAttribute('transform', `rotate(${-a}) translate(0 ${-radius * .48})`)
+    byId('outArrow').setAttribute('transform', `rotate(${a}) translate(0 ${-radius * .72})`)
+    const r = radius * .32
+    const arc = side => `M0 0 V${-r} A${r} ${r} 0 0 ${side > 0 ? 1 : 0} ${side * x * .32} ${y * .32}`
+    window.dsh?.context({ angle: a, guides: guides.checked, file: 'optics.html.txt', line: 99 })
+    byId('leftArc').setAttribute('d', arc(-1))
+    byId('rightArc').setAttribute('d', arc(1))
+  }
+
+  function layout() {
+    cx = svg.clientWidth / 2
+    cy = svg.clientHeight - 34
+    radius = Math.max(0, Math.min(cx - 24, cy - 42))
+    const edge = cx - 14
+    byId('pivot').setAttribute('transform', `translate(${cx} ${cy})`)
+    byId('mirror').setAttribute('d', `M${-edge} 0 H${edge} v8 H${-edge}Z`)
+    byId('surface').setAttribute('d', `M${-edge} 0 H${edge}`)
+    byId('normal').setAttribute('d', `M0 0 V${21 - cy}`)
+    byId('normalLabel').setAttribute('y', 15 - cy)
+    let ticks = ''
+    for (let a = -85; a <= 85; a += 5) {
+      const x = Math.sin(a * rad), y = -Math.cos(a * rad)
+      const length = a % 15 === 0 ? 10 : 4
+      ticks += `M${x * radius} ${y * radius} l${x * length} ${y * length}`
+    }
+    byId('ticks').setAttribute('d', ticks)
+    draw()
+  }
+
+  let moved = false
+  // Keep a drag starting on the small SVG handle from becoming a page scroll.
+  source.addEventListener('touchstart', event => event.preventDefault(), { passive: false })
+  source.onpointerdown = event => {
+    moved = false
+    source.setPointerCapture(event.pointerId)
+  }
+  function drag(event) {
+    if (!source.hasPointerCapture(event.pointerId)) return
+    moved = true
+    const rect = svg.getBoundingClientRect()
+    const x = cx - (event.clientX - rect.left), y = cy - (event.clientY - rect.top)
+    angle.value = Math.round(Math.atan2(Math.max(0, x), Math.max(0, y)) / rad)
+    draw()
+  }
+  source.onpointermove = drag
+  source.onpointerup = event => { if (moved) drag(event) }
+  angle.oninput = guides.onchange = draw
+  byId('reset').onclick = () => {
+    angle.value = angle.defaultValue
+    guides.checked = guides.defaultChecked
+    draw()
+  }
+  byId('copy').onclick = () => window.dsh?.copy(`镜面反射时，入射角与反射角均为 ${angle.value}°（相对法线）。`)
+  byId('ask').onclick = () => window.dsh?.draft(`入射角为 ${angle.value}° 时，入射光线与反射光线的夹角是多少？`)
+  layout()
+  new ResizeObserver(layout).observe(svg)
+</script>

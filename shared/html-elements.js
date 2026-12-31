@@ -15,11 +15,14 @@ const GEOMETRY = {
   line: ['x1', 'y1', 'x2', 'y2'],
   text: ['x', 'y'],
   tspan: ['x', 'y'],
+  use: ['x', 'y', 'width', 'height'],
 }
 const ATTRS = new Set(Object.values(GEOMETRY).flat())
+const TRANSFORMS = [['translate', [2]], ['rotate', [1, 3]], ['scale', [1, 2]]]
 const COMPONENTS = 'mi-chart,mi-table,mi-diagram'
 const EXTENSIONS = ['mi-calc', 'mi-slider', 'mi-value', 'mi-if', COMPONENTS, 'mi-lane', 'mi-node', 'mi-edge',
-  '[mi-if]', '[mi-drag]', ...Array.from(ATTRS, key => '[mi-' + key + ']')].join(',')
+  '[mi-if]', '[mi-drag]', '[mi-opacity]', '[mi-draw]',
+  ...[...ATTRS, ...TRANSFORMS.map(([key]) => key)].map(key => '[mi-' + key + ']')].join(',')
 const VALID_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u
 const isName = s => typeof s === 'string' && VALID_NAME.test(s) && !(s in Object.prototype)
 const scalar = value => Number.isFinite(value) || typeof value === 'string' || typeof value === 'boolean'
@@ -33,20 +36,30 @@ function attributes(el, keys) {
   return props
 }
 
-function diagramChild(el, lane = false) {
-  if (el.localName === 'mi-node') return { type: 'node', props: attributes(el, ['id', 'label', 'note', 'tone']) }
+function diagramChild(el, artwork, lane = false) {
+  if (el.namespaceURI !== HTML) return null
+  if (el.localName === 'mi-node') {
+    const props = attributes(el, ['id', 'label', 'note', 'tone'])
+    if (!el.children.length && !el.textContent.trim()) return { type: 'node', props }
+    // The validator keeps the internal id only on surviving nodes. Author ids
+    // can repeat across diagrams or be rejected within a diagram.
+    const id = 'html-node-' + artwork.size
+    artwork.set(id, el)
+    props.label ??= el.querySelector('strong')?.textContent.trim() || el.textContent.trim().slice(0, LIMITS.text)
+    return { id, type: 'node', props }
+  }
   if (!lane && el.localName === 'mi-edge') return { type: 'edge', props: attributes(el, ['from', 'to', 'label', 'kind']) }
   if (!lane && el.localName === 'mi-lane') return {
-    type: 'lane', props: attributes(el, ['label']), children: Array.from(el.children, child => diagramChild(child, true)),
+    type: 'lane', props: attributes(el, ['label']), children: Array.from(el.children, child => diagramChild(child, artwork, true)),
   }
   return null // the AST validator localizes invalid diagram structure
 }
 
-function component(el, declare) {
+function component(el, declare, artwork) {
   const type = el.localName.slice(3)
   const fallback = el.getAttribute('fallback') || (type === 'diagram' ? '' : el.textContent.trim().slice(0, LIMITS.text))
   if (type === 'diagram') {
-    return { type, fallback, props: attributes(el, ['title', 'source']), children: Array.from(el.children, child => diagramChild(child)) }
+    return { type, fallback, props: attributes(el, ['title', 'source']), children: Array.from(el.children, child => diagramChild(child, artwork)) }
   }
   const props = attributes(el, type === 'table'
     ? ['columns', 'rows', 'caption', 'filter']
@@ -67,9 +80,52 @@ function component(el, declare) {
   return { type, fallback, props }
 }
 
-/** Expressions can write text, visibility and finite SVG geometry only. */
+/** Bind only numeric attributes. Restore the authored drawing on invalid input. */
+function fractionEffect(el, names, values) {
+  const originals = names.map(name => el.getAttribute(name))
+  return value => {
+    const valid = Number.isFinite(value) && value >= 0 && value <= 1
+    const next = valid ? values(value) : originals
+    names.forEach((name, i) => {
+      if (next[i] === null) el.removeAttribute(name)
+      else if (String(next[i]) !== el.getAttribute(name)) el.setAttribute(name, next[i])
+    })
+    return valid
+  }
+}
+
+const bounded = value => Number.isFinite(value) && Math.abs(value) <= 1e6
+
+// Never evaluate a transform string. Compose only the supported functions
+// with checked numeric arguments, in SVG attribute order, once per paint.
+function bindTransforms(el, attach) {
+  const original = el.getAttribute('transform')
+  const parts = []
+  for (const [name, sizes] of TRANSFORMS) {
+    const attr = 'mi-' + name
+    if (!el.hasAttribute(attr)) continue
+    const index = parts.length
+    parts.push('')
+    attach(el, attr, value => {
+      const args = Array.isArray(value) ? value : [value]
+      const valid = sizes.includes(args.length) && args.every(bounded)
+      parts[index] = valid ? name + '(' + args.join(' ') + ')' : ''
+      return valid
+    })
+  }
+  return () => {
+    const suffix = parts.filter(Boolean).join(' ')
+    const next = suffix ? (original ? original + ' ' : '') + suffix : original
+    if (el.getAttribute('transform') === next) return
+    if (next === null) el.removeAttribute('transform')
+    else el.setAttribute('transform', next)
+  }
+}
+
+/** Expressions can write text, visibility and finite SVG attributes only. */
 function compileEffects(elements, warn, pointBySvg) {
   const effects = []
+  const transforms = []
   function attach(el, attr, apply, point) {
     const source = el.getAttribute(attr)
     // A standalone coordinate can only refer to the single validated handle
@@ -100,14 +156,25 @@ function compileEffects(elements, warn, pointBySvg) {
         return typeof value === 'boolean'
       })
     }
-    if (el.namespaceURI !== SVG || !Object.hasOwn(GEOMETRY, el.localName)) continue
+    if (el.namespaceURI !== SVG) continue
+    if (TRANSFORMS.some(([name]) => el.hasAttribute('mi-' + name))) {
+      if (el.localName === 'g' || el.localName === 'use') transforms.push(bindTransforms(el, attach))
+      else warn('动态变换只支持 SVG 的 g 和 use')
+    }
+    if (el.hasAttribute('mi-opacity')) attach(el, 'mi-opacity', fractionEffect(el, ['opacity'], n => [n]))
+    if (el.hasAttribute('mi-draw')) {
+      if (['path', 'line', 'polyline', 'polygon', 'circle', 'ellipse', 'rect'].includes(el.localName)) {
+        attach(el, 'mi-draw', fractionEffect(el, ['pathLength', 'stroke-dasharray', 'stroke-dashoffset'], n => [1, '1 1', 1 - n]))
+      } else warn('mi-draw 需要可描边的 SVG 图形')
+    }
+    if (!Object.hasOwn(GEOMETRY, el.localName)) continue
     for (const key of GEOMETRY[el.localName]) {
       const attr = 'mi-' + key
       if (!el.hasAttribute(attr)) continue
       if (el.hasAttribute('mi-drag') && (key === 'cx' || key === 'cy')) continue
       const original = el.getAttribute(key)
       attach(el, attr, value => {
-        const valid = Number.isFinite(value) && Math.abs(value) <= 1e6 && (value >= 0 || !/^(?:r|rx|ry|width|height)$/u.test(key))
+        const valid = bounded(value) && (value >= 0 || !/^(?:r|rx|ry|width|height)$/u.test(key))
         const next = valid ? String(value) : original
         if (next === null) el.removeAttribute(key)
         else if (next !== el.getAttribute(key)) el.setAttribute(key, next)
@@ -122,6 +189,7 @@ function compileEffects(elements, warn, pointBySvg) {
       const result = results.get(compiled)
       if (!apply(result.ok ? result.value : undefined)) errors.push(label + ' 结果不可用')
     }
+    for (const paint of transforms) paint()
   }
 }
 
@@ -181,7 +249,8 @@ export function mountHtmlElements(body, { publish, report }) {
     }
   }
   const targets = elements.filter(el => el.namespaceURI === HTML && el.matches(COMPONENTS))
-  const nodes = targets.map(el => component(el, declare))
+  const artwork = new Map()
+  const nodes = targets.map(el => component(el, declare, artwork))
   for (const el of html('mi-calc')) {
     const props = attributes(el, ['name', 'expr'])
     if (!isName(props.name)) warn('mi-calc 名称无效')
@@ -210,7 +279,7 @@ export function mountHtmlElements(body, { publish, report }) {
     for (const point of points) point.paint(state[point.name])
     paint(derived.state, errors)
     report(errors)
-    if (slots.length) publish({ slots, scopedState: derived.state, revision, setState })
+    if (slots.length) publish({ slots, artwork, scopedState: derived.state, revision, setState })
   }
   function setState(change) {
     if (controller.signal.aborted) return

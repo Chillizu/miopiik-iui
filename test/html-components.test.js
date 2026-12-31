@@ -95,3 +95,22 @@ test('HTML diagrams use validated lanes and links, an invalid chart retains its 
   assert.equal(slot.item.children[2].props.from, 'a')
   dispose()
 })
+
+test('图内重复 id 降级，跨图同名节点各自保留原始内容，DOM 不进入 AST', () => {
+  const named = label => element('mi-node', { id: 'cup', label, onclick: 'ignored' }, [element('mi-icon')])
+  const latte = named('拿铁')
+  const other = named('美式')
+  const { frames, diagnostics, dispose } = mount([
+    element('mi-diagram', {}, [latte, named('重复')]),
+    element('mi-diagram', {}, [other]),
+  ])
+  const [{ slots, artwork }] = frames
+  const [first, second] = slots.map(slot => slot.item.children[0])
+  assert.equal(artwork.get(first.id), latte)
+  assert.equal(artwork.get(second.id), other)
+  assert.deepEqual(first.props, { id: 'cup', label: '拿铁' })
+  assert.deepEqual(first.children, [])
+  assert.equal(slots[0].item.children[1].degraded, true)
+  assert.equal(diagnostics[0].length, 1)
+  dispose()
+})

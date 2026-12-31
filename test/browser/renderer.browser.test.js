@@ -1,3 +1,4 @@
+import { legacyBundle } from '../helpers/legacy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -7,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 // 独立仓库的根目录就是包根：client.js 与 package.json 同级。
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const bundle = readFileSync(join(root, 'client.js'), 'utf8')
+const bundle = legacyBundle
 const folder = join(root, '.dsh', 'tmp', 'browser-test')
 // M·O·T 演示文档由 Lead 提供；就绪后本测试自动启用派生/折叠/复制/条件图的完整断言。
 const motFixturePath = join(root, 'test', 'fixtures', 'mot', 'mot-demo.iui')

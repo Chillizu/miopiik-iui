@@ -1,0 +1,24 @@
+<title>充电进度示意</title>
+<style>
+  mi-node{color:light-dark(#10746c,#5fd9c7)}
+  mi-diagram{max-width:420px;margin:32px auto}
+  mi-icon{color:#df9227;font-size:42px}
+</style>
+<strong>充电进度</strong>
+<mi-diagram>
+  <mi-lane label="电源">
+    <mi-node id="panel" label="太阳能"><mi-icon name="sun"></mi-icon></mi-node>
+  </mi-lane>
+  <mi-lane label="电池">
+    <mi-node id="cell">
+      <svg viewBox="0 0 80 80" fill="none" stroke-width="6" aria-hidden="true">
+        <circle cx="40" cy="40" r="34" stroke="var(--mi-border)"/>
+        <circle cx="40" cy="40" r="34" stroke="currentColor" transform="rotate(-90 40 40)" mi-draw="$state.p / 100"/>
+        <path fill="currentColor" mi-opacity="$state.p / 100" d="M45 18 25 44h12l-2 18 20-27H43Z"/>
+      </svg>
+      <strong>电量 <mi-value expr="$state.p"></mi-value>%</strong>
+    </mi-node>
+  </mi-lane>
+  <mi-edge from="panel" to="cell"></mi-edge>
+</mi-diagram>
+<mi-slider name="p" label="模拟电量" value="68" min="0" max="100"></mi-slider>

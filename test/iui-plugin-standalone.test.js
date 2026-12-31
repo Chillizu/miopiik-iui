@@ -1,8 +1,9 @@
+import { legacyBundle } from './helpers/legacy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Script, createContext } from 'node:vm'
-import { apply as hostApply, Config, IUI_CHARTER, IUI_VISUAL_GUIDANCE } from '../index.js'
+import { apply as hostApply, Config, IUI_CHARTER, IUI_VISUAL_GUIDANCE } from '../legacy-index.js'
 import { parseMiopiikMl } from '../shared/miopiik-ml.js'
 import { validateAst } from '../shared/iui-ast.js'
 
@@ -64,7 +65,7 @@ function loadStandalonePlugin({ preference = null, configForm } = {}) {
   sandbox.window = sandbox
   sandbox.__ModuleLoader__ = { load(value) { loaded = value } }
   createContext(sandbox)
-  new Script(text('client.js'), { filename: 'client.js' }).runInContext(sandbox, { timeout: 3000 })
+  new Script(legacyBundle, { filename: 'client.js' }).runInContext(sandbox, { timeout: 3000 })
   assert.equal(loaded.id, 'miopiik-iui')
   const plugin = loaded.factory((name) => {
     if (name === 'react') return React
@@ -131,13 +132,13 @@ test('独立包不依赖 MiOpIIk Agent，也不注册旧工具', () => {
   // 单包：零依赖，清单与源码都不引用 Agent 包
   assert.equal(manifest.dependencies, undefined, 'IUI 必须零运行时依赖')
   assert.equal(text('package.json').includes('miopiik-dsh'), false)
-  assert.doesNotMatch(text('index.js'), /miopiik-dsh|ink_view|ink_chart/u)
-  assert.doesNotMatch(text('client.js'), /ink_view|ink_chart|miopiikBackstage/u)
+  assert.doesNotMatch(text('legacy-index.js'), /miopiik-dsh|ink_view|ink_chart/u)
+  assert.doesNotMatch(legacyBundle, /ink_view|ink_chart|miopiikBackstage/u)
   // 能力经原生 Markdown 围栏层接入，不占用 Agent 工具面
-  assert.match(text('client.js'), /conversation\.chat\.markdown\.fence/u)
-  assert.doesNotMatch(text('client.js'), /__miopiikMarkdownEmbeds/u)
-  assert.match(text('index.js'), /systemPrompt/u)
-  assert.doesNotMatch(text('index.js'), /ink_/u)
+  assert.match(legacyBundle, /conversation\.chat\.markdown\.fence/u)
+  assert.doesNotMatch(legacyBundle, /__miopiikMarkdownEmbeds/u)
+  assert.match(text('legacy-index.js'), /systemPrompt/u)
+  assert.doesNotMatch(text('legacy-index.js'), /ink_/u)
 })
 
 test('Host 输出约定独立注入，不占用工具面', () => {
