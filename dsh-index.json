@@ -9,8 +9,8 @@
       "name": "miopiik-iui",
       "title": "MiOpIIk IUI",
       "description": {
-        "en": "Highlight key details and explore interactive HTML, SVG and charts inside DSH Web replies.",
-        "zh": "在 DSH Web 回复里标注重点、查看 HTML 和 SVG 图解，拖动控件探索图表。"
+        "en": "Explore HTML and SVG in DSH Web replies, run JavaScript on demand and share panel state in follow-up questions.",
+        "zh": "在 DSH Web 回复里查看 HTML 和 SVG 图解，按需运行 JavaScript，带着当前操作状态继续提问。"
       },
       "icon": "icon.svg",
       "author": "Chillizu",
@@ -19,6 +19,20 @@
         "url": "https://github.com/Chillizu/miopiik-iui"
       },
       "versions": [
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1798702702,
+          "source": {
+            "type": "npm"
+          }
+        },
+        {
+          "version": "0.5.1",
+          "publishTimestamp": 1798359867,
+          "source": {
+            "type": "npm"
+          }
+        },
         {
           "version": "0.5.0",
           "publishTimestamp": 1798285524,
