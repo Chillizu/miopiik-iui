@@ -216,6 +216,7 @@ function IuiPluginPage({ formSource, extraSetting }) {
       h(IuiToggle, { enabled, onToggle: toggle }),
     ),
     extraSetting ? h(extraSetting) : null,
+    extraSetting ? h(MigrationSettings) : null,
     error ? h('p', { role: 'alert', style: { margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-state-error-primary)' } }, error) : null,
     formSource === null ? null : h(IuiPromptToggle, {
       formSource, field: 'enhancedVisuals', label: IUI_ENHANCED_LABEL, attribute: 'data-iui-enhanced-prompt',

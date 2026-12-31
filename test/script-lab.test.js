@@ -29,7 +29,7 @@ test('正式客户端仅在隔离沙箱启动脚本，发布包不含开发工�
   const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8')
   assert.match(read('client.js'), /frame.sandbox = 'allow-scripts'/u)
   assert.doesNotMatch(read('client.js'), /allow-scripts allow-same-origin|allow-same-origin allow-scripts|iui-js/u)
-  assert.ok(!JSON.parse(read('package.json')).files.some(name => name === 'tools' || name === 'tools/' || name.startsWith('tools/script-lab')))
+  assert.ok(!JSON.parse(read('package.json')).files.some(name => name.startsWith('tools/') && name !== 'tools/migrate-iui.mjs'))
 })
 
 test('新版鼓励简洁可用，保留动态设置，篇幅建议允许扩展且不覆盖任务要求', () => {

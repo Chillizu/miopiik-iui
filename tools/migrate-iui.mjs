@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readIuiDocument } from '../shared/iui-document.js'
-import { parseInlineMarks } from '../shared/inline-marks.js'
+import { parseLegacyMarks } from '../shared/legacy-marks.js'
 
 function escape(value = '') {
   if (typeof value === 'object' || /\$state\./u.test(String(value))) throw Error('动态属性')
@@ -59,7 +59,7 @@ export function migrate(markdown) {
     if (!open) {
       if (!/<mi-(?:tag|number|meter)\b/u.test(lines[i])) continue
       if (/^\s{4}|[`\\]/u.test(lines[i])) { entry('review', '可能是代码示例'); continue }
-      const marks = parseInlineMarks(lines[i]).filter(m => ['tag', 'number', 'meter'].includes(m.mark.kind))
+      const marks = parseLegacyMarks(lines[i]).filter(m => ['tag', 'number', 'meter'].includes(m.mark.kind))
       for (const { start, end, mark } of marks.reverse()) {
         const value = mark.kind === 'meter' ? mark.value + '%' : mark.text
         const literal = value.replace(/[!-/:-@[-`{-~]/gu, ch => '\\' + ch)

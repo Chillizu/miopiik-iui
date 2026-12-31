@@ -53,7 +53,7 @@ export function build({ scriptLab = true } = {}) {
       closure('drawing-label-layout.js', 'DRAWING_LABEL_LAYOUT', ['placeDrawingLabels']),
     ]),
     read('shared/lucide-data.js').replace(/^export /gmu, ''),
-    closure(['icons.js', scriptLab ? 'native-inline.js' : 'inline-marks.js'], 'INLINE_MARKS', ['parseInlineMarks', 'inlineFragment', 'mountFrameMarks', 'inlineMarkCss', 'drawIcon', 'iconSpec']),
+    closure(scriptLab ? ['icons.js', 'native-inline.js'] : ['icons.js', 'legacy-marks.js', 'inline-marks.js'], 'INLINE_MARKS', ['parseInlineMarks', 'inlineFragment', 'mountFrameMarks', 'inlineMarkCss', 'drawIcon', 'iconSpec']),
     closure('chat-inline.js', 'CHAT_INLINE', ['mountChatInline'], 'const { inlineFragment, parseInlineMarks } = INLINE_MARKS'),
     closure(scriptLab ? 'frame-theme.js' : ['legacy-theme.js', 'frame-theme.js'], 'FRAME_THEME', ['FRAME_PRESET_ATTR', 'readHostTheme', 'framePresetCss', 'framePresetStyle'], 'const { inlineMarkCss } = INLINE_MARKS' + (scriptLab ? '; const extraThemeCss = () => \'\'' : '')),
     ...(scriptLab ? [
@@ -79,6 +79,7 @@ export function build({ scriptLab = true } = {}) {
       read('tools/script-lab/context.js'),
       read('tools/script-lab/recover.js'),
       read('tools/script-lab/panel.js'),
+      read('tools/script-lab/migration-settings.js'),
     ] : []),
     '    return {',
     scriptLab ? '      inject: ["slots", "sessions", "inputTriggers", "sidebarRight", "uiConversation"],' : '      inject: ["slots"],',

@@ -1,13 +1,13 @@
 {
   "name": "miopiik-iui",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "type": "module",
   "description": "Interactive HTML, SVG and user-started JavaScript in DSH Web replies with native controls and optional conversation context.",
   "license": "MIT",
   "main": "index.js",
   "engines": {
     "node": ">=23.6",
-    "dsh": "0.4.0-rc.2"
+    "dsh": "0.4.0-rc.1 || 0.4.0-rc.2"
   },
   "scripts": {
     "test": "node --test",
@@ -33,7 +33,14 @@
     "README.zh-CN.md",
     "LICENSE",
     "prompt.mjs",
-    "pre-step.mjs"
+    "pre-step.mjs",
+    "migration.mjs",
+    "tools/migrate-iui.mjs",
+    "shared/iui-document.js",
+    "shared/iui-ast.js",
+    "shared/iui-expr.js",
+    "shared/miopiik-ml.js",
+    "shared/legacy-marks.js"
   ],
   "dsh": {
     "bundle": {

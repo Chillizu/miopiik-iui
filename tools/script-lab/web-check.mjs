@@ -71,6 +71,7 @@ function prepare() {
   const text = matrix ? lesson.markdown : fp1 ? ['```html', demo, '```'].join('\n') : ['入射角和反射角都从法线量起，两者始终相等。', '',
     '<div><svg viewBox="0 0 320 20"><circle cx="10" cy="10" r="8"/></svg><p>示意</p></div>', '',
     '```html', demo, '```',
+    '', '```iui', '<ui><text text="旧版测试"/></ui>', '```',
     '', '```html', '<details><summary>法线是什么？</summary>经过入射点、垂直于镜面的直线。</details>', '```'].join('\n')
   event('assistant/message', { ...step, message: { role: 'assistant', content: [{ type: 'text', text }],
     source: { kind: 'model', provider: 'test', model: 'offline' }, id: 'msg-b' },
@@ -124,6 +125,17 @@ async function check(page, url) {
   if (!fp1 && !interactive) {
     await button('插件').click()
     await button('MiOpIIk IUI').click()
+    const migration = page.locator('[data-iui-migration]')
+    await migration.locator('summary').click()
+    const response = page.waitForResponse(r => r.url().endsWith('/api/miopiik-iui/migration'))
+    await migration.getByText('扫描并转换').click()
+    assert.equal((await response).status(), 200)
+    const download = page.waitForEvent('download')
+    await migration.getByText('下载 Markdown 副本').click()
+    const copy = readFileSync(await (await download).path(), 'utf8')
+    assert.match(copy, /<p>旧版测试<\/p>/)
+    assert.doesNotMatch(copy, /光的反射有什么规律/)
+    console.log('OK migration download, assistant only')
     const toggle = page.locator('[data-iui-plugin-settings]').getByRole('switch', { name: '自动引用 IUI 状态' })
     assert.equal(await toggle.getAttribute('aria-checked'), 'true')
     if (process.env.IUI_SETTINGS_SCREEN) await page.screenshot({ path: process.env.IUI_SETTINGS_SCREEN })
@@ -296,6 +308,10 @@ try {
   prepare()
   server = spawn(process.execPath, [bin, 'web', '--no-open', '--host', '127.0.0.1', '--port', '0'], { cwd, env })
   const url = await serve(server)
+  const denied = await fetch(new URL('/api/miopiik-iui/migration', url), {
+    method: 'POST', headers: { 'x-iui-action': 'export' }, redirect: 'manual',
+  })
+  assert.ok([401, 403].includes(denied.status), 'unauthenticated migration HTTP ' + denied.status)
   browser = await loadPlaywright().chromium.launch({ executablePath: CHROMIUM, chromiumSandbox: true, headless: !interactive })
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1320, height: 960 } })
   await check(page, url)
