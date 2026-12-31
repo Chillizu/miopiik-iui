@@ -44,3 +44,25 @@ test('迁移拒绝跨站和无操作标记的请求，导出响应不缓存', as
   assert.equal(ok.headers.get('cache-control'),'no-store')
   assert.equal((await ok.json()).converted,2)
 })
+
+test('历史显示只索引成功转换的片段，保留轮次、步骤和原文', async () => {
+  const event = message([
+    '```iui', '<ui><text text="测试"/></ui>', '```',
+    '```iui-js', '<script>1</script>', '```',
+    '```iui', '<invalid/>', '```',
+    '<mi-meter value="23"></mi-meter>',
+  ].join('\r\n'))
+  Object.assign(event.data, {turn: 3, step: 12})
+  const { copies, review } = await scanSessions({
+    listSessions: async () => [{header:{id:'s'}}],
+    readSession: async () => ({events:[event]}),
+  }, controller.signal)
+  assert.equal(review, 1)
+  const { id, turn, step, fragments } = copies[0]
+  assert.deepEqual([id, turn, step], ['s', 3, 12])
+  assert.deepEqual(fragments, [
+    {lang:'iui', source:'<ui><text text="测试"/></ui>', value:'<p>测试</p>'},
+    {lang:'iui-js', source:'<script>1</script>'},
+    {lang:'inline', source:'<mi-meter value="23"></mi-meter>', value:'23%'},
+  ])
+})

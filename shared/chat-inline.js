@@ -20,7 +20,7 @@ function proseSource(el) {
 
 // The host can split an inline HTML pair into opening tag, text and closing
 // tag nodes. Only join adjacent text siblings, never across Markdown elements.
-function decorate(parent, streaming) {
+function decorate(parent, streaming, restore) {
   const changes = []
   const doc = parent.ownerDocument
   for (let node = parent.firstChild; node;) {
@@ -33,6 +33,7 @@ function decorate(parent, streaming) {
     let source = texts.map(pair => pair[1]).join('')
     if (!source.includes('<')) continue
     const marks = parseInlineMarks(source)
+    if (!streaming) restore?.(parent, source, marks)
     // While a tag is arriving, show its words without flashing unfinished markup.
     // On settlement literal text always wins for malformed/unfinished input.
     const tail = streaming && /<(?:mi-(?:tag|icon|number|meter)|mark)\b[^<>\r\n]{0,192}(?:>([^<>\r\n]{0,160})(?:<\/[a-z-]*)?)?$/u.exec(source)
@@ -59,7 +60,7 @@ function decorate(parent, streaming) {
 }
 
 /** Scope work to changed prose, including virtualized history and stream → settled transitions. */
-export function mountChatInline(doc, decorateSource) {
+export function mountChatInline(doc, decorateSource, restore) {
   const settled = el => decorateSource && el.matches('[data-text-interaction-source]') &&
     el.closest('[data-chat-flow-kind]')?.matches(ROW) && !el.closest(SKIP + ',[data-streaming="true"]')
   const candidate = el => el.matches(PROSE) || settled(el)
@@ -107,7 +108,7 @@ export function mountChatInline(doc, decorateSource) {
         }
         const source = proseSource(el)
         if (!source) continue
-        const undo = decorate(el, source.matches(LIVE))
+        const undo = decorate(el, source.matches(LIVE), restore)
         if (undo) active.set(el, undo)
       }
     } finally {

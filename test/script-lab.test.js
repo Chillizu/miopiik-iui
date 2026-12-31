@@ -28,7 +28,7 @@ test('正式客户端仅在隔离沙箱启动脚本，发布包不含开发工�
   assert.doesNotMatch(sections[0].text(), /iui-js/u)
   const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8')
   assert.match(read('client.js'), /frame.sandbox = 'allow-scripts'/u)
-  assert.doesNotMatch(read('client.js'), /allow-scripts allow-same-origin|allow-same-origin allow-scripts|iui-js/u)
+  assert.doesNotMatch(read('client.js'), /allow-scripts allow-same-origin|allow-same-origin allow-scripts/u)
   assert.ok(!JSON.parse(read('package.json')).files.some(name => name.startsWith('tools/') && name !== 'tools/migrate-iui.mjs'))
 })
 
@@ -68,7 +68,7 @@ test('试验插件只在显示已完成的 html 时提供面板，宿主写入�
   const { runInNewContext } = await import('node:vm')
   let mod, pref
   const bundle = build({ scriptLab: true })
-  assert.doesNotMatch(bundle, /IUI_EXPR|IUI_AST|MIOPIIK_ML|HTML_ELEMENTS|mi-meter|mi-number|(?<!-)mi-tag|mi-calc|mi-chart|mi-diagram|iui-js/)
+  assert.doesNotMatch(bundle, /IUI_EXPR|IUI_AST|MIOPIIK_ML|HTML_ELEMENTS|mi-meter|mi-number|(?<!-)mi-tag|mi-calc|mi-chart|mi-diagram/)
   const sandbox = {
     TextEncoder, localStorage: { getItem: () => pref },
     window: { __ModuleLoader__: { load(value) { mod = value } } },
@@ -88,7 +88,7 @@ test('试验插件只在显示已完成的 html 时提供面板，宿主写入�
   }
   client.apply({
     slots: { inject: (_, fn) => fn(), register(meta, fn) {
-      if (meta.name === 'conversation.chat.markdown.fence') { assert.equal(meta.key, 'html'); slot = meta; render = fn }
+      if (meta.name === 'conversation.chat.markdown.fence') { if (['iui', 'iui-js'].includes(meta.key)) return; assert.equal(meta.key, 'html'); slot = meta; render = fn }
     } },
     sessions: { binding: () => binding, scope: () => ({ get: () => conversation }) },
   })

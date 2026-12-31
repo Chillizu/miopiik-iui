@@ -50,7 +50,7 @@ function convertDocument(raw) {
 
 const extensions = /(?:<\/?mi-(?!icon\b)|\smi-[\w-]+\s*=|\$state\.|\bmi-(?:flow|badge|metric|callout|progress|divider)\b)/iu
 
-export function migrate(markdown) {
+export function migrate(markdown, { fragments } = {}) {
   const lines = markdown.split(/(?<=\n)/u)
   const report = []
   for (let i = 0; i < lines.length; i++) {
@@ -62,6 +62,7 @@ export function migrate(markdown) {
       const marks = parseLegacyMarks(lines[i]).filter(m => ['tag', 'number', 'meter'].includes(m.mark.kind))
       for (const { start, end, mark } of marks.reverse()) {
         const value = mark.kind === 'meter' ? mark.value + '%' : mark.text
+        fragments?.push({ lang: 'inline', source: lines[i].slice(start, end), value })
         const literal = value.replace(/[!-/:-@[-`{-~]/gu, ch => '\\' + ch)
         lines[i] = lines[i].slice(0, start) + literal + lines[i].slice(end)
         entry('static', '行内读数转为文本')
@@ -76,9 +77,11 @@ export function migrate(markdown) {
     if (j === lines.length) { entry('review', '围栏未闭合'); break }
     if (['html', 'iui-js', 'iui'].includes(lang)) {
       const raw = lines.slice(i + 1, j).join('')
+      const source = raw.replace(/\r\n/gu, '\n').replace(/\n$/u, '')
       try {
         if (lang === 'iui') {
           const result = convertDocument(raw)
+          fragments?.push({ lang, source, value: result })
           lines[i] = lines[i].replace(/iui/iu, 'html')
           lines.fill('', i + 1, j)
           lines[i + 1] = result + (raw.endsWith('\r\n') ? '\r\n' : '\n')
@@ -87,6 +90,7 @@ export function migrate(markdown) {
         else if (lang === 'iui-js') {
           if (Buffer.byteLength(raw.trimEnd()) > 65536) throw Error('脚本超限')
           lines[i] = lines[i].replace(/iui-js/iu, 'html')
+          fragments?.push({ lang, source })
           entry('converted', '仅更换围栏')
         }
       } catch (error) { entry('review', error.message) }

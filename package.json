@@ -1,6 +1,6 @@
 {
   "name": "miopiik-iui",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "type": "module",
   "description": "Interactive HTML, SVG and user-started JavaScript in DSH Web replies with native controls and optional conversation context.",
   "license": "MIT",

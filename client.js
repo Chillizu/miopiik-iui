@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const IUI_PLUGIN_VERSION = "0.6.1"
+    const IUI_PLUGIN_VERSION = "0.6.2"
     const C = {
       text: 'var(--dsw-alias-label-primary, #ddd)',
       muted: 'var(--dsw-alias-label-secondary, #999)',
@@ -194,7 +194,7 @@ const LUCIDE_DATA = "H4sIAAAAAAACA+y9S4/jSpIu+FeIWhcJ+tt9doHcaJFnMWhAi2rMIhC37qi
 
       // The host can split an inline HTML pair into opening tag, text and closing
       // tag nodes. Only join adjacent text siblings, never across Markdown elements.
-      function decorate(parent, streaming) {
+      function decorate(parent, streaming, restore) {
         const changes = []
         const doc = parent.ownerDocument
         for (let node = parent.firstChild; node;) {
@@ -207,6 +207,7 @@ const LUCIDE_DATA = "H4sIAAAAAAACA+y9S4/jSpIu+FeIWhcJ+tt9doHcaJFnMWhAi2rMIhC37qi
           let source = texts.map(pair => pair[1]).join('')
           if (!source.includes('<')) continue
           const marks = parseInlineMarks(source)
+          if (!streaming) restore?.(parent, source, marks)
           // While a tag is arriving, show its words without flashing unfinished markup.
           // On settlement literal text always wins for malformed/unfinished input.
           const tail = streaming && /<(?:mi-(?:tag|icon|number|meter)|mark)\b[^<>\r\n]{0,192}(?:>([^<>\r\n]{0,160})(?:<\/[a-z-]*)?)?$/u.exec(source)
@@ -233,7 +234,7 @@ const LUCIDE_DATA = "H4sIAAAAAAACA+y9S4/jSpIu+FeIWhcJ+tt9doHcaJFnMWhAi2rMIhC37qi
       }
 
       /** Scope work to changed prose, including virtualized history and stream → settled transitions. */
-      function mountChatInline(doc, decorateSource) {
+      function mountChatInline(doc, decorateSource, restore) {
         const settled = el => decorateSource && el.matches('[data-text-interaction-source]') &&
           el.closest('[data-chat-flow-kind]')?.matches(ROW) && !el.closest(SKIP + ',[data-streaming="true"]')
         const candidate = el => el.matches(PROSE) || settled(el)
@@ -281,7 +282,7 @@ const LUCIDE_DATA = "H4sIAAAAAAACA+y9S4/jSpIu+FeIWhcJ+tt9doHcaJFnMWhAi2rMIhC37qi
               }
               const source = proseSource(el)
               if (!source) continue
-              const undo = decorate(el, source.matches(LIVE))
+              const undo = decorate(el, source.matches(LIVE), restore)
               if (undo) active.set(el, undo)
             }
           } finally {
@@ -1719,6 +1720,97 @@ function recoverFigure(source) {
   if (undo.length) return () => undo.forEach(fn => fn())
 }
 
+// Only the settings action converts legacy syntax. A missing or mismatched
+// entry leaves DSH's own Markdown intact.
+let historyIndex = new Map()
+const historyListeners = new Set()
+const currentHistory = () => historyIndex
+function subscribeHistory(fn) {
+  historyListeners.add(fn)
+  return () => historyListeners.delete(fn)
+}
+
+function publishHistory(rows) {
+  const next = new Map()
+  for (const { id, turn, step, fragments } of rows) {
+    if (!Number.isInteger(step) || !Number.isInteger(turn)) continue
+    // DSH conversation keys prefix the kind with its length. Assistant IDs are turn:step.
+    const kind = 'assistant-step'
+    const key = JSON.stringify([id, String(turn), kind.length + ':' + kind + turn + ':' + step])
+    if (!next.has(key)) next.set(key, [])
+    next.get(key).push(...fragments)
+  }
+  historyIndex = next
+  for (const notify of historyListeners) notify()
+}
+
+function syncHistory(rows) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('miopiik-iui-history', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('fragments')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      try {
+        const tx = db.transaction('fragments', rows ? 'readwrite' : 'readonly')
+        const store = tx.objectStore('fragments')
+        const request = !rows ? store.get('current') : rows.length ? store.put(rows, 'current') : store.clear()
+        tx.onabort = () => reject(tx.error)
+        tx.oncomplete = () => {
+          publishHistory(rows ?? request.result ?? [])
+          resolve()
+        }
+      } catch (error) { reject(error) } finally { db.close() }
+    }
+  })
+}
+
+function historyFragments(el, session) {
+  const row = el?.closest('[data-chat-flow-kind]')
+  if (row?.dataset.chatGroupPart !== 'response') return []
+  const id = row.closest('[data-conversation-session]')?.dataset.conversationSession
+  if (!id || (session && session !== id)) return []
+  return historyIndex.get(JSON.stringify([id, row.dataset.chatTurn, row.dataset.chatNodeKey])) ?? []
+}
+
+function restoreInline(el, text, marks) {
+  if (!historyIndex.size) return
+  for (const item of historyFragments(el)) {
+    if (item.lang !== 'inline' || !item.source) continue
+    for (let start = text.indexOf(item.source); start >= 0;) {
+      const end = start + item.source.length
+      if (!marks.some(m => m.start < end && start < m.end)) marks.push({start, end, text: item.value})
+      start = text.indexOf(item.source, end)
+    }
+  }
+  marks.sort((a, b) => a.start - b.start)
+}
+
+function mountIuiHistory() {
+  const mount = () => CHAT_INLINE.mountChatInline(document, recoverFigure, restoreInline)
+  let stop = mount()
+  const unsubscribe = subscribeHistory(() => { stop(); stop = mount() })
+  syncHistory().catch(() => {}) // Storage may be disabled.
+  return () => { unsubscribe(); stop() }
+}
+
+function HistoryFence(props) {
+  const { sessionId, code, lang, children } = props
+  const index = React.useSyncExternalStore(subscribeHistory, currentHistory)
+  const ref = React.useRef(null)
+  const [match, setMatch] = React.useState(null)
+  React.useLayoutEffect(() => {
+    const item = historyFragments(ref.current, sessionId).find(f => f.lang === lang && f.source === code)
+    setMatch(item)
+  }, [index, sessionId, code, lang])
+  let content = children
+  if (match && match.source === code && match.lang === lang) {
+    if (lang === 'iui') content = renderHtmlBlock(match.value) ?? children
+    else if (validSource(code)) content = h(ScriptPanel, { ...props, key: sessionId + ':' + code })
+  }
+  return h('div', { ref, 'data-iui-history': content === children ? undefined : lang }, content)
+}
+
 // The trusted controls are siblings of the frame.
 function ScriptPanel({ code, useAccess, useSession, sessionId, openFile, offerDraft }) {
   const [location, setLocation] = React.useState(null)
@@ -1795,8 +1887,7 @@ function ScriptPanel({ code, useAccess, useSession, sessionId, openFile, offerDr
 function registerScriptLab(ctx) {
   if (ctx.inputTriggers) registerContext(ctx)
   const name = 'conversation.chat.markdown.fence'
-  const key = 'html'
-  ctx.slots.inject(name, () => ctx.slots.register({
+  for (const key of ['iui', 'iui-js', 'html']) ctx.slots.inject(name, () => ctx.slots.register({
     name, key, id: 'miopiik-iui/fence/' + key,
     inject(sessionId) {
       const binding = ctx.sessions.binding(sessionId)
@@ -1814,6 +1905,7 @@ function registerScriptLab(ctx) {
   }, function ScriptFence(props) {
     const { code, lang, streaming, children, sessionId } = props
     if (lang !== key || !iuiIsEnabled()) return children
+    if (key !== 'html') return streaming ? children : h(HistoryFence, props)
     if (!validSource(code) && /<script\b|\bon[a-z]+\s*=/iu.test(code)) return children
     if (!needsScriptPanel(code)) return renderHtmlBlock(code, streaming) ?? children
     if (streaming || !validSource(code)) return children
@@ -1824,6 +1916,14 @@ function registerScriptLab(ctx) {
 function MigrationSettings() {
   const [result, setResult] = React.useState(null)
   const [status, setStatus] = React.useState('')
+  const index = React.useSyncExternalStore(subscribeHistory, currentHistory)
+  async function undo() {
+    try {
+      await syncHistory([])
+      setResult(null)
+      setStatus('已撤销，本浏览器恢复原始显示。')
+    } catch { setStatus('撤销失败，请检查浏览器存储。') }
+  }
   const pending = React.useRef(null)
   React.useEffect(() => () => pending.current?.abort(), [])
   async function scan() {
@@ -1843,10 +1943,14 @@ function MigrationSettings() {
         return
       }
       const data = await response.json()
+      controller.signal.throwIfAborted()
+      const rows = data.copies.filter(c => c.fragments?.length && Number.isInteger(c.turn) && Number.isInteger(c.step)).map(({id, turn, step, fragments}) =>
+        ({id, turn, step, fragments}))
+      if (!data.failed) await syncHistory(rows)
       setResult(data)
-      setStatus('已读 ' + data.scanned + ' 个会话 · 转换 ' + data.converted + ' 项 · 待复核 ' + data.review + ' 项 · 读取失败 ' + data.failed + ' 个')
+      setStatus((data.failed ? '扫描不完整，未更新本地迁移。' : '已保存 ' + rows.length + ' 条回复的显示数据。') + '已读 ' + data.scanned + ' 个会话 · 转换 ' + data.converted + ' 项 · 待复核 ' + data.review + ' 项 · 读取失败 ' + data.failed + ' 个')
     } catch {
-      setStatus(controller.signal.aborted ? '已取消' : '扫描失败，请重试。')
+      setStatus(controller.signal.aborted ? '已取消' : '迁移失败，请检查浏览器存储后重试。')
     } finally {
       pending.current = null
     }
@@ -1869,8 +1973,9 @@ function MigrationSettings() {
     style: { cursor: 'pointer', font: 'inherit', color: C.brand, background: 'transparent', padding: '4px 0', border: 0 } }, label)
   return h('details', { 'data-iui-migration': '', style: { fontSize: 13 } },
     h('summary', { style: { cursor: 'pointer' } }, '迁移旧版 IUI'),
-    h('p', { style: IUI_PAGE.hint }, '只读扫描全部可访问会话，导出含旧标记的助手回复和复核清单。副本可能含敏感信息。不会修改历史消息、执行脚本或调用模型。'),
-    button(pending.current ? '取消扫描' : '扫描并转换', scan),
+    h('p', { style: IUI_PAGE.hint }, '扫描全部可访问会话，在原位置显示可转换的旧内容。静态布局可能简化，脚本需手动运行。片段可能含敏感信息，仅保存在当前浏览器。重新迁移会替换本地结果，不改聊天记录。'),
+    button(pending.current ? '取消扫描' : '扫描并迁移', scan),
+    index.size > 0 && !pending.current && h('div', null, button('撤销迁移', undo)),
     status && h('p', {role:'status',style:IUI_PAGE.hint},status),
     result?.copies.length > 0 && button('下载 Markdown 副本', download))
 }
@@ -1892,7 +1997,7 @@ function MigrationSettings() {
         registerIuiSettings(ctx, AutoContextSetting)
         registerScriptLab(ctx)
         if (typeof ctx.effect === "function") {
-          if (chrome && iuiIsEnabled()) ctx.effect(() => CHAT_INLINE.mountChatInline(document, recoverFigure), "miopiik-iui: inline marks")
+          if (chrome && iuiIsEnabled()) ctx.effect(() => mountIuiHistory(), "miopiik-iui: inline marks")
           ctx.effect(() => () => {
             if (chrome !== null && chrome.isConnected) chrome.remove()
           }, "miopiik-iui: styles lifecycle")

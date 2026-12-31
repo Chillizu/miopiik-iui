@@ -31,8 +31,12 @@ export async function scanSessions(query, signal) {
         result.copies.push({ ...key, error: '回复过大，请单独导出' })
         continue
       }
+      const fragments = []
       let copy
-      try { copy = migrate(text) } catch {
+      try {
+        copy = migrate(text, { fragments })
+        if (fragments.length) Object.assign(copy, { turn: event.data.turn, step: event.data.step, fragments })
+      } catch {
         result.review++
         result.copies.push({ ...key, error: '无法转换，请单独导出' })
         continue

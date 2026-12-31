@@ -44,6 +44,6 @@ test('新版宿主独立加载，不携带旧样本、语法手册及旧渲染�
   assert.equal(typeof host.Config, 'function')
   assert.equal(typeof host.apply, 'function')
   for (const file of ['index.js', 'presentation.js', 'prompt.mjs', 'client.js']) {
-    assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), /miopiik-iui-syntax|mi-calc|mi-slider|mi-diagram|renderIuiFence|iui-js/u)
+    assert.doesNotMatch(readFileSync(join(dir, file), 'utf8'), /miopiik-iui-syntax|mi-calc|mi-slider|mi-diagram|renderIuiFence/u)
   }
 })

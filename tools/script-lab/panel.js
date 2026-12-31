@@ -74,8 +74,7 @@ function ScriptPanel({ code, useAccess, useSession, sessionId, openFile, offerDr
 function registerScriptLab(ctx) {
   if (ctx.inputTriggers) registerContext(ctx)
   const name = 'conversation.chat.markdown.fence'
-  const key = 'html'
-  ctx.slots.inject(name, () => ctx.slots.register({
+  for (const key of ['iui', 'iui-js', 'html']) ctx.slots.inject(name, () => ctx.slots.register({
     name, key, id: 'miopiik-iui/fence/' + key,
     inject(sessionId) {
       const binding = ctx.sessions.binding(sessionId)
@@ -93,6 +92,7 @@ function registerScriptLab(ctx) {
   }, function ScriptFence(props) {
     const { code, lang, streaming, children, sessionId } = props
     if (lang !== key || !iuiIsEnabled()) return children
+    if (key !== 'html') return streaming ? children : h(HistoryFence, props)
     if (!validSource(code) && /<script\b|\bon[a-z]+\s*=/iu.test(code)) return children
     if (!needsScriptPanel(code)) return renderHtmlBlock(code, streaming) ?? children
     if (streaming || !validSource(code)) return children

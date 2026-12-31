@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { zstdCompressSync } from 'node:zlib'
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import { CHROMIUM, DSH_DIR, loadPlaywright } from '../dev-env.mjs'
 import { migrate } from '../migrate-iui.mjs'
 import { stage } from './stage.mjs'
@@ -71,7 +71,8 @@ function prepare() {
   const text = matrix ? lesson.markdown : fp1 ? ['```html', demo, '```'].join('\n') : ['入射角和反射角都从法线量起，两者始终相等。', '',
     '<div><svg viewBox="0 0 320 20"><circle cx="10" cy="10" r="8"/></svg><p>示意</p></div>', '',
     '```html', demo, '```',
-    '', '```iui', '<ui><text text="旧版测试"/></ui>', '```',
+    '', '```iui-js', '<p id="old"></p><script>document.getElementById("old").textContent="已启动"</script>', '```',
+    '', '<mi-meter value="23"></mi-meter>', '', '```iui', '<ui><text text="旧版测试"/></ui>', '```',
     '', '```html', '<details><summary>法线是什么？</summary>经过入射点、垂直于镜面的直线。</details>', '```'].join('\n')
   event('assistant/message', { ...step, message: { role: 'assistant', content: [{ type: 'text', text }],
     source: { kind: 'model', provider: 'test', model: 'offline' }, id: 'msg-b' },
@@ -108,6 +109,8 @@ async function serve(child) {
 }
 
 async function check(page, url) {
+  const logPath = join(root, 'sessions', '--' + cwd.slice(1).replaceAll('/', '-') + '--', sid, 'session.v4.jsonl.zstd')
+  const original = readFileSync(logPath)
   const errors = []
   page.on('pageerror', error => errors.push(error.name))
   await page.route('**/*', r => new URL(r.request().url()).origin === new URL(url).origin ? r.continue() : r.abort())
@@ -128,7 +131,7 @@ async function check(page, url) {
     const migration = page.locator('[data-iui-migration]')
     await migration.locator('summary').click()
     const response = page.waitForResponse(r => r.url().endsWith('/api/miopiik-iui/migration'))
-    await migration.getByText('扫描并转换').click()
+    await migration.getByText('扫描并迁移').click()
     assert.equal((await response).status(), 200)
     const download = page.waitForEvent('download')
     await migration.getByText('下载 Markdown 副本').click()
@@ -148,12 +151,49 @@ async function check(page, url) {
     await page.keyboard.press('Escape')
   }
   await row.click()
-  const panel = page.locator('[data-iui-lab]')
+  const panel = page.locator('[data-iui-lab]:not([data-iui-history] *)')
   const click = name => panel.getByRole('button', { name, exact: true }).click()
   const sample = panel.frameLocator('iframe')
   const editor = page.locator('[contenteditable=true]')
   const preview = panel.locator('aside')
   await panel.waitFor()
+  if (!fp1 && !interactive) {
+    await page.frameLocator('[data-iui-history="iui"] iframe').getByText('旧版测试').waitFor({ timeout: 5000 })
+    const meter = page.locator('mark').filter({hasText:'23%'})
+    await meter.waitFor()
+    const old = page.locator('[data-iui-history="iui-js"]')
+    await old.waitFor()
+    assert.equal(await old.locator('iframe').count(), 0)
+    await old.getByText('运行 JS').click()
+    await old.frameLocator('iframe').getByText('已启动').waitFor()
+    await button('插件').click()
+    await button('MiOpIIk IUI').click()
+    const migration = page.locator('[data-iui-migration]')
+    if (!await migration.getByText('撤销迁移').isVisible()) await migration.locator('summary').click()
+    await migration.getByText('撤销迁移').click()
+    await migration.getByText(/已撤销/).waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('[data-iui-history]').first().waitFor({ state: 'detached' })
+    await meter.waitFor({ state: 'detached' })
+    await page.reload()
+    await row.waitFor()
+    await button('关闭').click({ timeout: 1800 }).catch(() => {})
+    await page.keyboard.press('Escape')
+    await row.click()
+    await panel.waitFor()
+    await page.getByText(/旧版测试/).first().waitFor()
+    assert.equal(await page.locator('[data-iui-history]').count(), 0)
+    assert.equal(await meter.count(), 0)
+    const after = readFileSync(logPath)
+    assert.deepEqual(after.subarray(0, original.length), original)
+    if (after.length > original.length) {
+      const appended = zstdDecompressSync(after.subarray(original.length)).toString().trim().split('\n')
+      for (const line of appended) {
+        assert.ok(['session/end-seed', 'permission/preset', 'sandbox/mode', 'approval/policy'].includes(JSON.parse(line).type))
+      }
+    }
+    console.log('OK restored after reload, JS manual start, undo')
+  }
   if (!fp1) {
     assert.equal(await page.locator('iframe[data-miopiik-html-doc]').getAttribute('sandbox'), 'allow-same-origin')
     const image = page.locator('[data-iui-output="static-svg"] img')

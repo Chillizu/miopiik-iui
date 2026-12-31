@@ -1,6 +1,14 @@
 function MigrationSettings() {
   const [result, setResult] = React.useState(null)
   const [status, setStatus] = React.useState('')
+  const index = React.useSyncExternalStore(subscribeHistory, currentHistory)
+  async function undo() {
+    try {
+      await syncHistory([])
+      setResult(null)
+      setStatus('已撤销，本浏览器恢复原始显示。')
+    } catch { setStatus('撤销失败，请检查浏览器存储。') }
+  }
   const pending = React.useRef(null)
   React.useEffect(() => () => pending.current?.abort(), [])
   async function scan() {
@@ -20,10 +28,14 @@ function MigrationSettings() {
         return
       }
       const data = await response.json()
+      controller.signal.throwIfAborted()
+      const rows = data.copies.filter(c => c.fragments?.length && Number.isInteger(c.turn) && Number.isInteger(c.step)).map(({id, turn, step, fragments}) =>
+        ({id, turn, step, fragments}))
+      if (!data.failed) await syncHistory(rows)
       setResult(data)
-      setStatus('已读 ' + data.scanned + ' 个会话 · 转换 ' + data.converted + ' 项 · 待复核 ' + data.review + ' 项 · 读取失败 ' + data.failed + ' 个')
+      setStatus((data.failed ? '扫描不完整，未更新本地迁移。' : '已保存 ' + rows.length + ' 条回复的显示数据。') + '已读 ' + data.scanned + ' 个会话 · 转换 ' + data.converted + ' 项 · 待复核 ' + data.review + ' 项 · 读取失败 ' + data.failed + ' 个')
     } catch {
-      setStatus(controller.signal.aborted ? '已取消' : '扫描失败，请重试。')
+      setStatus(controller.signal.aborted ? '已取消' : '迁移失败，请检查浏览器存储后重试。')
     } finally {
       pending.current = null
     }
@@ -46,8 +58,9 @@ function MigrationSettings() {
     style: { cursor: 'pointer', font: 'inherit', color: C.brand, background: 'transparent', padding: '4px 0', border: 0 } }, label)
   return h('details', { 'data-iui-migration': '', style: { fontSize: 13 } },
     h('summary', { style: { cursor: 'pointer' } }, '迁移旧版 IUI'),
-    h('p', { style: IUI_PAGE.hint }, '只读扫描全部可访问会话，导出含旧标记的助手回复和复核清单。副本可能含敏感信息。不会修改历史消息、执行脚本或调用模型。'),
-    button(pending.current ? '取消扫描' : '扫描并转换', scan),
+    h('p', { style: IUI_PAGE.hint }, '扫描全部可访问会话，在原位置显示可转换的旧内容。静态布局可能简化，脚本需手动运行。片段可能含敏感信息，仅保存在当前浏览器。重新迁移会替换本地结果，不改聊天记录。'),
+    button(pending.current ? '取消扫描' : '扫描并迁移', scan),
+    index.size > 0 && !pending.current && h('div', null, button('撤销迁移', undo)),
     status && h('p', {role:'status',style:IUI_PAGE.hint},status),
     result?.copies.length > 0 && button('下载 Markdown 副本', download))
 }
